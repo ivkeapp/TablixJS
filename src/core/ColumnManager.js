@@ -7,7 +7,13 @@
  * - Custom renderer priority over formatting
  * - Extensible design for future format types
  * - Performance-optimized with cached formatters
+ * - Column sizing via width / minWidth / maxWidth
  */
+
+// Special `width` value that shrinks a column to fit its content
+const FIT_CONTENT = 'fit-content';
+const SIZE_PROPS = ['width', 'minWidth', 'maxWidth'];
+
 export default class ColumnManager {
   constructor(table) {
     this.table = table;
@@ -50,7 +56,77 @@ export default class ColumnManager {
       prepared.title = prepared.name;
     }
 
+    // Normalize sizing options (numbers become px, invalid values are dropped)
+    SIZE_PROPS.forEach(prop => {
+      if (prepared[prop] == null) return;
+      const size = this.normalizeSize(prepared[prop]);
+      if (size === null) {
+        console.warn(`TablixJS: Invalid ${prop} '${prepared[prop]}' for column '${prepared.name}'. Ignoring it.`);
+        delete prepared[prop];
+      } else {
+        prepared[prop] = size;
+      }
+    });
+
     return prepared;
+  }
+
+  /**
+   * Normalize a column size value into a CSS length
+   * @param {number|string} value - e.g. 120, '120', '120px', '20%', '10rem', 'fit-content'
+   * @returns {string|null} CSS value, or null if the value is not usable
+   */
+  normalizeSize(value) {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) && value >= 0 ? `${value}px` : null;
+    }
+    if (typeof value !== 'string') return null;
+
+    const size = value.trim();
+    if (size === '') return null;
+    if (/^\d+(\.\d+)?$/.test(size)) return `${size}px`;
+    if (size.toLowerCase() === FIT_CONTENT) return FIT_CONTENT;
+
+    // The value ends up in a style attribute: never let it add declarations or break out
+    if (/[;{}<>"'\\]/.test(size)) return null;
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && !CSS.supports('width', size)) {
+      return null;
+    }
+    return size;
+  }
+
+  /**
+   * Get the class names and inline style to apply to a column's header and body cells
+   * @param {Object} column - Prepared column definition
+   * @returns {{className: string, style: string}} Space-separated classes and CSS text (both may be empty)
+   */
+  getCellLayout(column) {
+    const { width, minWidth, maxWidth } = column || {};
+    const fit = width === FIT_CONTENT;
+    // Keywords like 'auto' or 'none' don't limit the column
+    const isLength = (size) => Boolean(size) && !/^[a-z-]+$/i.test(size);
+    const styles = [];
+
+    if (fit) {
+      // A minimal width plus nowrap makes the table give this column exactly what its content needs
+      styles.push('width:1%', 'white-space:nowrap');
+    } else if (width) {
+      styles.push(`width:${width}`);
+    } else if (isLength(maxWidth)) {
+      // Browsers don't clamp table cells to max-width when they spread spare table width
+      // across columns, so a column with only maxWidth takes it as its width
+      styles.push(`width:${maxWidth}`);
+    }
+    if (minWidth) styles.push(`min-width:${minWidth}`);
+    if (maxWidth) styles.push(`max-width:${maxWidth}`);
+
+    const constrained = !fit && (isLength(width) || isLength(maxWidth));
+
+    return {
+      // tablix-col-sized lets long content wrap inside the configured width (see table-core.css)
+      className: constrained ? 'tablix-col-sized' : '',
+      style: styles.join(';')
+    };
   }
 
   /**

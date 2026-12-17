@@ -672,7 +672,14 @@ export default class VirtualScrollManager {
     columns.forEach(col => {
       const td = document.createElement('td');
       td.className = 'tablix-td';
-      
+
+      // Column sizing (width / minWidth / maxWidth)
+      if (this.table.columnManager) {
+        const layout = this.table.columnManager.getCellLayout(col);
+        if (layout.className) td.classList.add(layout.className);
+        if (layout.style) td.style.cssText = layout.style;
+      }
+
       const cellValue = rowData[col.name];
 
       // Use ColumnManager for formatting if available

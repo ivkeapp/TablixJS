@@ -43,9 +43,34 @@ const table = new Table('#container', {
   locale: 'en-US',           // Optional: locale for formatting
   formatOptions: { ... },    // Optional: Intl API options
   currency: 'USD',           // Required for currency format
-  renderer: (value, row, formattedValue) => { ... } // Optional: custom renderer
+  renderer: (value, row, formattedValue) => { ... }, // Optional: custom renderer
+  width: 120,                // Optional: column width (see Column Width)
+  minWidth: 80,              // Optional: minimum column width
+  maxWidth: 300              // Optional: maximum column width
 }
 ```
+
+### Column Width
+
+`width`, `minWidth` and `maxWidth` accept a number (pixels) or any CSS length (`'120px'`, `'20%'`, `'10rem'`). They apply to the header and body cells in every mode (client, server, virtual scroll) and to columns with or without a `renderer`.
+
+```javascript
+columns: [
+  { name: 'id', title: 'ID', width: 60 },
+  { name: 'description', title: 'Description', maxWidth: 300 },
+  { name: 'role', title: 'Role', width: '15%', renderer: (value) => `<span class="badge">${value}</span>` },
+  { name: 'actions', title: 'Actions', width: 'fit-content', renderer: () => '<button>Edit</button> <button>Delete</button>' }
+]
+```
+
+- **`width`**: the column's width. Long content wraps inside it, including long words and unbreakable strings, instead of stretching the column. An element in rendered HTML that is wider than the column, such as an image, still widens it.
+- **`width: 'fit-content'`**: shrinks the column to fit its content and keeps the content on one line. Use it for columns whose renderer returns buttons, badges or icons.
+- **`minWidth`**: the column never gets narrower than this.
+- **`maxWidth`**: the column never gets wider than this. Without a `width`, the column is given `maxWidth` as its width, because browsers don't apply `max-width` to table cells when the table spreads its spare width.
+
+The table always fills its container (`width: 100%`). Spare width goes to the columns without a `width`. If every column has a fixed width, the browser stretches all of them proportionally. To keep exact widths, leave one column without a `width`.
+
+Invalid values (for example `'abc'` or `'50px; color: red'`) are ignored with a console warning.
 
 ### Format Types
 

@@ -14,9 +14,12 @@ declare module 'tablixjs' {
   export interface ColumnDefinition {
     key: string;
     title?: string;
-    width?: number | string;
-    minWidth?: number;
-    maxWidth?: number;
+    /** Column width: a number (px), a CSS length ('120px', '20%', '10rem') or 'fit-content' to shrink the column to its content */
+    width?: number | 'fit-content' | (string & {});
+    /** Minimum column width: a number (px) or a CSS length */
+    minWidth?: number | string;
+    /** Maximum column width: a number (px) or a CSS length */
+    maxWidth?: number | string;
     sortable?: boolean;
     filterable?: boolean;
     searchable?: boolean;
