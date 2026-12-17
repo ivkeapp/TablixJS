@@ -222,6 +222,10 @@ columns: [
 ]
 ```
 
+A fixed width is also the column's minimum, so on a narrow screen the table scrolls horizontally instead of squeezing the columns and breaking their content. If a column may shrink a bit on small screens, add a smaller `minWidth`, e.g. `{ name: 'description', width: '300px', minWidth: '180px' }`. Percentage widths (`'20%'`) shrink with the screen, so avoid them for columns that need to stay readable.
+
+See [Column Width](column-formatting.md#column-width) for all sizing options.
+
 ### 2. Prioritize Important Columns
 
 Place the most important columns on the left side, as users will see these first on mobile:

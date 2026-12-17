@@ -112,6 +112,11 @@ export default class ColumnManager {
       styles.push('width:1%', 'white-space:nowrap');
     } else if (width) {
       styles.push(`width:${width}`);
+      // A fixed width is also the minimum: otherwise a narrow container squeezes the column
+      // (breaking its content anywhere) instead of letting the table scroll horizontally
+      if (!minWidth && isLength(width) && !width.includes('%')) {
+        styles.push(`min-width:${width}`);
+      }
     } else if (isLength(maxWidth)) {
       // Browsers don't clamp table cells to max-width when they spread spare table width
       // across columns, so a column with only maxWidth takes it as its width

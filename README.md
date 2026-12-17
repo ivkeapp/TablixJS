@@ -61,6 +61,7 @@ TablixJS is a modern, lightweight, and dependency-free JavaScript library for bu
 - **CSS Custom Properties** - Extensive theming with CSS variables
 - **Built-in Themes** - Light and dark themes included
 - **Responsive Design** - Mobile-friendly controls and layouts
+- **Column Sizing** - Per-column `width`, `minWidth`, `maxWidth` and `'fit-content'`
 - **Component Styling** - Modular CSS for easy customization
 - **Framework Integration** - Works seamlessly with existing CSS frameworks
 
@@ -380,7 +381,7 @@ const table = new Table('#tableContainer', {
 });
 ```
 
-> For advanced column formatting examples, see [Column Formatting Demo](examples/column-formatting-demo.html) and [Column Formatting Usage](examples/column-formatting-usage.js).
+> For advanced column formatting examples, see [Column Formatting Demo](examples/column-formatting-demo.html) and [Column Formatting Usage](examples/column-formatting-usage.js). For column widths (`width`, `minWidth`, `maxWidth`, `'fit-content'`), see [Column Width](docs/column-formatting.md#column-width).
 
 ## Architecture
 
