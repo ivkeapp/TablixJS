@@ -44,15 +44,19 @@ export default class Renderer {
     // Table
     html += '<table class="tablix-table" style="width:100%; border-collapse:collapse;">';
 
+    // Column sizing (width / minWidth / maxWidth), applied to header and body cells
+    const layouts = columns.map(col => this._getCellLayoutAttributes(col));
+
     // Header
     html += '<thead class="tablix-thead"><tr class="tablix-header-row">';
-    columns.forEach(col => {
+    columns.forEach((col, colIndex) => {
       const isSortable = this._isColumnSortable(col);
       const sortDirection = this._getSortDirection(col.name);
       const sortClass = isSortable ? ' tablix-sortable' : '';
       const sortDirectionClass = sortDirection ? ` tablix-sorted tablix-sorted-${sortDirection}` : '';
-      
-      html += `<th class="tablix-th${sortClass}${sortDirectionClass}" data-column="${col.name}">`;
+      const layout = layouts[colIndex];
+
+      html += `<th class="tablix-th${sortClass}${sortDirectionClass}${layout.className}" data-column="${col.name}"${layout.style}>`;
       html += `<div class="tablix-th-content">`;
       html += `<span class="tablix-th-text">${col.title || col.name}</span>`;
       
@@ -93,7 +97,7 @@ export default class Renderer {
         }
         
         html += `<tr class="tablix-row" data-row-index="${globalIndex}">`;
-        columns.forEach(col => {
+        columns.forEach((col, colIndex) => {
           const cell = row[col.name];
           let renderedCell;
           
@@ -113,7 +117,8 @@ export default class Renderer {
             renderedCell = col.renderer ? col.renderer(cell, row) : this.escapeHtml(cell);
           }
           
-          html += `<td class="tablix-td">${renderedCell}</td>`;
+          const layout = layouts[colIndex];
+          html += `<td class="tablix-td${layout.className}"${layout.style}>${renderedCell}</td>`;
         });
         html += '</tr>';
       });
@@ -678,6 +683,20 @@ export default class Renderer {
         arrow.removeAttribute('data-sort-order');
       }
     });
+  }
+
+  /**
+   * Get the column sizing class and style as ready-to-insert attribute fragments
+   * @returns {{className: string, style: string}} e.g. { className: ' tablix-col-sized', style: ' style="width:60px"' }
+   */
+  _getCellLayoutAttributes(column) {
+    const layout = this.table.columnManager
+      ? this.table.columnManager.getCellLayout(column)
+      : { className: '', style: '' };
+    return {
+      className: layout.className ? ` ${layout.className}` : '',
+      style: layout.style ? ` style="${layout.style}"` : ''
+    };
   }
 
   /**
