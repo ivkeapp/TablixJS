@@ -36,9 +36,34 @@ const table = <span class="hljs-keyword">new</span> Table(<span class="hljs-stri
   locale: <span class="hljs-string">'en-US'</span>,           // Optiona<span class="hljs-variable">l:</span> locale <span class="hljs-keyword">for</span> formatting
   formatOption<span class="hljs-variable">s:</span> { ... },    // Optiona<span class="hljs-variable">l:</span> Intl API <span class="hljs-keyword">options</span>
   currency: <span class="hljs-string">'USD'</span>,           // Required <span class="hljs-keyword">for</span> currency format
-  renderer: (value, row, formattedValue) =&gt; { ... } // Optiona<span class="hljs-variable">l:</span> custom renderer
+  renderer: (value, row, formattedValue) =&gt; { ... }, // Optiona<span class="hljs-variable">l:</span> custom renderer
+  width: <span class="hljs-number">120</span>,                // Optiona<span class="hljs-variable">l:</span> column width (see Column Width)
+  minWidth: <span class="hljs-number">80</span>,              // Optiona<span class="hljs-variable">l:</span> minimum column width
+  maxWidth: <span class="hljs-number">300</span>              // Optiona<span class="hljs-variable">l:</span> maximum column width
 }
 </code></pre>
+<h3 id="column-width">Column Width</h3>
+<p><code>width</code>, <code>minWidth</code> and <code>maxWidth</code> accept a number (pixels) or any CSS length (<code>&#39;120px&#39;</code>, <code>&#39;20%&#39;</code>, <code>&#39;10rem&#39;</code>). They apply to the header and body cells in every mode (client, server, virtual scroll) and to columns with or without a <code>renderer</code>.</p>
+<pre><code class="lang-javascript">columns: [
+  { name: <span class="hljs-string">'id'</span>, title: <span class="hljs-string">'ID'</span>, width: <span class="hljs-number">60</span> },
+  { name: <span class="hljs-string">'description'</span>, title: <span class="hljs-string">'Description'</span>, maxWidth: <span class="hljs-number">300</span> },
+  { name: <span class="hljs-string">'role'</span>, title: <span class="hljs-string">'Role'</span>, width: <span class="hljs-string">'15%'</span>, renderer: (value) =&gt; <span class="hljs-string">`&lt;span class="badge"&gt;${value}&lt;/span&gt;`</span> },
+  { name: <span class="hljs-string">'actions'</span>, title: <span class="hljs-string">'Actions'</span>, width: <span class="hljs-string">'fit-content'</span>, renderer: () =&gt; <span class="hljs-string">'&lt;button&gt;Edit&lt;/button&gt; &lt;button&gt;Delete&lt;/button&gt;'</span> }
+]
+</code></pre>
+<ul>
+<li><strong><code>width</code></strong>: the column&#39;s width. Long content wraps inside it, including long words and unbreakable strings, instead of stretching the column. An element in rendered HTML that is wider than the column, such as an image, still widens it.<ul>
+<li>A fixed width (<code>60</code>, <code>&#39;150px&#39;</code>, <code>&#39;10rem&#39;</code>) is also the column&#39;s minimum, unless you set <code>minWidth</code>. In a container narrower than the sum of the widths, such as a phone screen, the table scrolls horizontally instead of squeezing the columns.</li>
+<li>A percentage width (<code>&#39;20%&#39;</code>) is relative to the table and shrinks with it.</li>
+</ul>
+</li>
+<li><strong><code>width: &#39;fit-content&#39;</code></strong>: shrinks the column to fit its content and keeps the content on one line. Use it for columns whose renderer returns buttons, badges or icons.</li>
+<li><strong><code>minWidth</code></strong>: the column never gets narrower than this. When used together with a fixed <code>width</code>, it replaces the width as the minimum, so the column can shrink down to <code>minWidth</code> on narrow screens.</li>
+<li><strong><code>maxWidth</code></strong>: the column never gets wider than this. Without a <code>width</code>, the column is given <code>maxWidth</code> as its width, because browsers don&#39;t apply <code>max-width</code> to table cells when the table spreads its spare width. On narrow screens such a column can still shrink.</li>
+</ul>
+<p>The table always fills its container (<code>width: 100%</code>). Spare width goes to the columns without a <code>width</code>. If every column has a fixed width, the browser stretches all of them proportionally. To keep exact widths, leave one column without a <code>width</code>.</p>
+<p>Header and body cells of a column with a <code>width</code> or <code>maxWidth</code> get the <code>tablix-col-sized</code> class. It enables wrapping of long content and can be used to style sized columns.</p>
+<p>Invalid values (for example <code>&#39;abc&#39;</code> or <code>&#39;50px; color: red&#39;</code>) are ignored with a console warning.</p>
 <h3 id="format-types">Format Types</h3>
 <h4 id="1-text-format">1. Text Format</h4>
 <p>Basic string conversion with null/undefined handling.</p>

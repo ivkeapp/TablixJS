@@ -64,11 +64,15 @@ columns: [
 ```
 
 - **`width`**: the column's width. Long content wraps inside it, including long words and unbreakable strings, instead of stretching the column. An element in rendered HTML that is wider than the column, such as an image, still widens it.
+  - A fixed width (`60`, `'150px'`, `'10rem'`) is also the column's minimum, unless you set `minWidth`. In a container narrower than the sum of the widths, such as a phone screen, the table scrolls horizontally instead of squeezing the columns.
+  - A percentage width (`'20%'`) is relative to the table and shrinks with it.
 - **`width: 'fit-content'`**: shrinks the column to fit its content and keeps the content on one line. Use it for columns whose renderer returns buttons, badges or icons.
-- **`minWidth`**: the column never gets narrower than this.
-- **`maxWidth`**: the column never gets wider than this. Without a `width`, the column is given `maxWidth` as its width, because browsers don't apply `max-width` to table cells when the table spreads its spare width.
+- **`minWidth`**: the column never gets narrower than this. When used together with a fixed `width`, it replaces the width as the minimum, so the column can shrink down to `minWidth` on narrow screens.
+- **`maxWidth`**: the column never gets wider than this. Without a `width`, the column is given `maxWidth` as its width, because browsers don't apply `max-width` to table cells when the table spreads its spare width. On narrow screens such a column can still shrink.
 
 The table always fills its container (`width: 100%`). Spare width goes to the columns without a `width`. If every column has a fixed width, the browser stretches all of them proportionally. To keep exact widths, leave one column without a `width`.
+
+Header and body cells of a column with a `width` or `maxWidth` get the `tablix-col-sized` class. It enables wrapping of long content and can be used to style sized columns.
 
 Invalid values (for example `'abc'` or `'50px; color: red'`) are ignored with a console warning.
 
