@@ -1,3 +1,5 @@
+import { escapeHtml } from './utils.js';
+
 export default class Renderer {
   constructor(table) {
     this.table = table;
@@ -56,9 +58,9 @@ export default class Renderer {
       const sortDirectionClass = sortDirection ? ` tablix-sorted tablix-sorted-${sortDirection}` : '';
       const layout = layouts[colIndex];
 
-      html += `<th class="tablix-th${sortClass}${sortDirectionClass}${layout.className}" data-column="${col.name}"${layout.style}>`;
+      html += `<th class="tablix-th${sortClass}${sortDirectionClass}${layout.className}" data-column="${this.escapeHtml(col.name)}"${layout.style}>`;
       html += `<div class="tablix-th-content">`;
-      html += `<span class="tablix-th-text">${col.title || col.name}</span>`;
+      html += `<span class="tablix-th-text">${this.escapeHtml(col.title || col.name)}</span>`;
       
       if (isSortable) {
         html += `<span class="tablix-sort-indicator">`;
@@ -343,10 +345,7 @@ export default class Renderer {
    * Escape HTML to prevent XSS attacks
    */
   escapeHtml(text) {
-    if (text == null) return '';
-    const div = document.createElement('div');
-    div.textContent = text.toString();
-    return div.innerHTML;
+    return escapeHtml(text);
   }
 
   /**
@@ -424,7 +423,7 @@ export default class Renderer {
                       class="tablix-search-input" 
                       id="tablix-search-input" 
                       name="table-search"
-                      placeholder="${placeholderText}" />`;
+                      placeholder="${this.escapeHtml(placeholderText)}" />`;
       html += `<button type="button" class="tablix-btn tablix-search-clear" title="${this.table.t('search.clear')}" style="display: none;">✕</button>`;
       html += '</div>';
     }
@@ -506,11 +505,8 @@ export default class Renderer {
       } catch (error) {
         console.error('Custom refresh failed:', error);
       }
-    } else if (this.table.paginationManager && this.table.paginationManager.options.mode === 'server') {
-      // Server-side refresh
-      await this.table.paginationManager.refreshTable();
     } else {
-      // Client-side refresh - just re-render current data
+      // Server mode reloads the current page from the server; client mode re-renders current data
       await this.table.refreshTable();
     }
     
@@ -672,7 +668,7 @@ export default class Renderer {
         arrow.classList.remove('tablix-sort-none', 'tablix-sort-asc', 'tablix-sort-desc');
         arrow.classList.add(`tablix-sort-${currentSort.direction}`);
         arrow.textContent = currentSort.direction === 'asc' ? '↑' : '↓';
-        arrow.setAttribute('aria-label', `${this.table.t('sort.sorted')}${currentSort.direction === 'asc' ? this.table.t('sort.sortedAscending') : this.table.t('sort.sortedDescending')}`);
+        arrow.setAttribute('aria-label', currentSort.direction === 'asc' ? this.table.t('sort.sortedAscending') : this.table.t('sort.sortedDescending'));
         arrow.removeAttribute('data-sort-order');
       } else {
         // Column is not sorted

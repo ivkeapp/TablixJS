@@ -3,6 +3,8 @@
  * Provides internationalization support for the table library
  */
 
+import { toDate } from './utils.js';
+
 export default class Localization {
   constructor() {
     this.currentLanguage = 'en';
@@ -386,7 +388,7 @@ export default class Localization {
    * @returns {string} Formatted date
    */
   formatDate(date, options = {}) {
-    const dateObj = date instanceof Date ? date : new Date(date);
+    const dateObj = toDate(date);
     
     if (isNaN(dateObj.getTime())) {
       return date.toString();

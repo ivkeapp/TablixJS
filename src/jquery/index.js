@@ -21,8 +21,7 @@ if (typeof window !== 'undefined') {
 }
 
 // Initialize the jQuery wrapper (this ensures the function is called and not tree-shaken)
-const jQueryWrapperInitialized = initializeJQueryWrapper();
-console.log('TablixJS jQuery bundle initialized:', jQueryWrapperInitialized);
+initializeJQueryWrapper();
 
 // Export TablixJS as default (no named exports to avoid the warning)
 export default TablixJS;

@@ -90,19 +90,9 @@ export default class SelectionManager {
       return;
     }
 
-    const { rowData, rowIndex, originalEvent } = event;
+    const { rowData, originalEvent } = event;
     const rowId = this.getRowId(rowData);
-    
-    // Debug logging for modifier keys
-    console.log('SelectionManager handleRowClick:', {
-      rowId,
-      hasOriginalEvent: !!originalEvent,
-      ctrlKey: originalEvent ? originalEvent.ctrlKey : 'no event',
-      shiftKey: originalEvent ? originalEvent.shiftKey : 'no event',
-      metaKey: originalEvent ? originalEvent.metaKey : 'no event',
-      timestamp: Date.now()
-    });
-    
+
     // Prevent default and stop propagation to avoid duplicate events
     if (originalEvent) {
       originalEvent.preventDefault();
@@ -173,42 +163,24 @@ export default class SelectionManager {
     const isCtrlClick = originalEvent && (originalEvent.ctrlKey || originalEvent.metaKey);
     const isShiftClick = originalEvent && originalEvent.shiftKey;
 
-    console.log('handleMultiSelection DETAILED:', {
-      rowId,
-      isCtrlClick,
-      isShiftClick,
-      'originalEvent.ctrlKey': originalEvent ? originalEvent.ctrlKey : 'no event',
-      'originalEvent.metaKey': originalEvent ? originalEvent.metaKey : 'no event',
-      'originalEvent.shiftKey': originalEvent ? originalEvent.shiftKey : 'no event',
-      lastSelectedRow: this.lastSelectedRow,
-      currentSelection: Array.from(this.selectedRows),
-      selectionSize: this.selectedRows.size
-    });
-
     if (isShiftClick && this.lastSelectedRow) {
       // Range selection: select all rows between last selected and current
-      console.log('Executing range selection from', this.lastSelectedRow, 'to', rowId);
       this.handleRangeSelection(rowId);
     } else if (isCtrlClick) {
       // Toggle selection of individual row
-      console.log('Executing ctrl+click toggle for', rowId);
       if (this.selectedRows.has(rowId)) {
         this.selectedRows.delete(rowId);
-        console.log('Ctrl+click: Deselected', rowId);
         // Update lastSelectedRow to another selected row or null
         this.lastSelectedRow = this.selectedRows.size > 0 ? Array.from(this.selectedRows)[0] : null;
       } else {
         this.selectedRows.add(rowId);
         this.lastSelectedRow = rowId;
-        console.log('Ctrl+click: Added', rowId, 'to selection. Total selected:', this.selectedRows.size);
       }
     } else {
       // Normal click: select only this row (clear previous selection)
-      console.log('Executing normal click for', rowId);
       this.selectedRows.clear();
       this.selectedRows.add(rowId);
       this.lastSelectedRow = rowId;
-      console.log('Normal click: Selected only', rowId);
     }
   }
 
@@ -707,8 +679,8 @@ export default class SelectionManager {
       this.selectedRows.delete(String(id));
     });
 
-    // Update last selected row if it was deselected
-    if (ids.includes(this.lastSelectedRow)) {
+    // Update last selected row if it was deselected (IDs are stored as strings)
+    if (ids.map(String).includes(this.lastSelectedRow)) {
       this.lastSelectedRow = this.selectedRows.size > 0 ? Array.from(this.selectedRows)[0] : null;
     }
 
@@ -785,8 +757,9 @@ export default class SelectionManager {
    * Disable selection
    */
   disable() {
-    this.options.enabled = false;
+    // Clear while still enabled: clearSelection() does nothing once selection is disabled
     this.clearSelection();
+    this.options.enabled = false;
   }
 
   /**

@@ -178,7 +178,12 @@ export default class Table {
         // For client mode, just refresh with local data
         await this.refreshTable();
       }
-      
+
+      // The table may have been destroyed while the initial load was running
+      if (this._destroyed) {
+        return;
+      }
+
       // Mark state as initialized
       this.stateManager.markInitialized();
       
@@ -189,6 +194,9 @@ export default class Table {
       // Explicitly trigger afterRender to ensure selection works on first load
       this.eventManager.trigger('afterRender');
     } catch (error) {
+      if (this._destroyed) {
+        return;
+      }
       console.error('Failed to initialize table:', error);
       this.eventManager.trigger('loadError', { error, source: 'initialization' });
       if (this.renderer && this.renderer.renderError) {
@@ -278,8 +286,13 @@ export default class Table {
    * Refresh the table with current data and pagination
    */
   async refreshTable() {
+    // A pending operation may finish after destroy(): there is nothing left to render
+    if (this._destroyed) {
+      return;
+    }
+
     let dataToRender;
-    
+
     // Check if we're in server mode
     const isServerMode = this._isServerMode();
     
@@ -304,6 +317,9 @@ export default class Table {
     } else if (this.paginationManager) {
       // Traditional pagination mode (client-side)
       dataToRender = await this.paginationManager.getPageData();
+      if (this._destroyed) {
+        return;
+      }
       this.renderer.renderTable(dataToRender);
     } else {
       // No pagination, show all data (traditional mode)
@@ -452,20 +468,6 @@ export default class Table {
     this.dataManager.clearFilters();
     await this.refreshTable();
     this.eventManager.trigger('afterFilter', {});
-  }
-
-  /**
-   * Clear all sorting
-   */
-  async clearSorting() {
-    if (this.sortingManager) {
-      await this.sortingManager.clearSorting();
-    } else {
-      // Fallback to legacy sorting
-      this.dataManager.clearSorting();
-      await this.refreshTable();
-      this.eventManager.trigger('afterSort', []);
-    }
   }
 
   // ===== FILTERING API =====
@@ -836,22 +838,26 @@ export default class Table {
    * @returns {Number} Number of rows selected
    */
   selectAllRows() {
-    if (!this.selectionManager) {
+    if (!this.selectionManager || !this.selectionManager.options.enabled) {
       console.warn('TablixJS: Selection is not enabled. Set selection.enabled to true in options.');
+      return 0;
+    }
+
+    if (this.selectionManager.options.mode !== 'multi') {
+      console.warn('TablixJS: selectAllRows() needs selection.mode "multi".');
       return 0;
     }
 
     // Get currently visible/filtered data
     const allData = this.getData();
-    
+
     if (allData.length === 0) {
       console.warn('TablixJS: No rows available to select.');
       return 0;
     }
 
-    // Extract all IDs from current data
-    const dataIdKey = this.options.selection.dataIdKey || 'id';
-    const allIds = allData.map(row => String(row[dataIdKey]));
+    // Extract all IDs the same way the selection manager does (dataIdKey, or a row hash without it)
+    const allIds = allData.map(row => this.selectionManager.getRowId(row));
 
     // Select all rows
     this.selectionManager.selectRows(allIds);
@@ -920,7 +926,6 @@ export default class Table {
       try {
         const translations = languageLoaders[language]();
         this.localization.addTranslations(language, translations);
-        console.log(`TablixJS: Auto-loaded ${language} translations`);
       } catch (error) {
         console.warn(`TablixJS: Failed to auto-load ${language} translations:`, error);
       }
@@ -955,8 +960,6 @@ export default class Table {
     if (setAsCurrent) {
       this.setLanguage(language);
     }
-    
-    console.log(`TablixJS: Language pack '${language}' added successfully`);
   }
 
   /**
@@ -1005,33 +1008,34 @@ export default class Table {
   }
 
   /**
-   * Destroy the table and clean up all resources
+   * Destroy the table and clean up all resources.
+   * Safe to call more than once.
    */
   destroy() {
-    // Clean up virtual scrolling
-    if (this.virtualScrollManager) {
-      this.virtualScrollManager.destroy();
+    if (this._destroyed) {
+      return;
     }
+    this._destroyed = true;
 
-    // Clean up other managers
-    if (this.selectionManager) {
-      this.selectionManager.destroy && this.selectionManager.destroy();
-    }
+    // Destroy managers (the filter UI holds a document-level click listener)
+    const managers = [
+      this.filterUI,
+      this.virtualScrollManager,
+      this.selectionManager,
+      this.searchManager,
+      this.filterManager,
+      this.sortingManager,
+      this.paginationManager
+    ];
+    managers.forEach(manager => {
+      if (manager && typeof manager.destroy === 'function') {
+        manager.destroy();
+      }
+    });
 
-    if (this.searchManager) {
-      this.searchManager.destroy && this.searchManager.destroy();
-    }
-
-    if (this.filterManager) {
-      this.filterManager.destroy && this.filterManager.destroy();
-    }
-
-    if (this.sortingManager) {
-      this.sortingManager.destroy && this.sortingManager.destroy();
-    }
-
-    if (this.paginationManager) {
-      this.paginationManager.destroy && this.paginationManager.destroy();
+    // Drop every registered event listener, including the ones added by managers
+    if (this.eventManager) {
+      this.eventManager.clear();
     }
 
     // Clear container
@@ -1040,6 +1044,7 @@ export default class Table {
     }
 
     // Clear references
+    this.filterUI = null;
     this.virtualScrollManager = null;
     this.selectionManager = null;
     this.searchManager = null;
@@ -1049,32 +1054,5 @@ export default class Table {
     this.dataManager = null;
     this.renderer = null;
     this.eventManager = null;
-  }
-
-  /**
-   * Destroy table and clean up event listeners
-   */
-  destroy() {
-    // Clean up any event listeners
-    const paginationContainer = this.container.querySelector('.tablix-pagination');
-    if (paginationContainer) {
-      paginationContainer.removeEventListener('click', this._paginationClickHandler);
-    }
-
-    // Destroy managers
-    if (this.selectionManager) {
-      this.selectionManager.destroy();
-    }
-
-    // Clear container
-    this.container.innerHTML = '';
-    
-    // Clear references
-    this.dataManager = null;
-    this.renderer = null;
-    this.eventManager = null;
-    this.paginationManager = null;
-    this.sortingManager = null;
-    this.selectionManager = null;
   }
 }

@@ -404,9 +404,4 @@
       }
     });
   };
-  
-  // Log successful registration
-  if (console && console.log) {
-    console.log('TablixJS jQuery plugin registered successfully');
-  }
 })();

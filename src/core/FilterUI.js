@@ -1,3 +1,5 @@
+import { escapeHtml } from './utils.js';
+
 /**
  * FilterUI - User interface components for TablixJS filtering
  * Handles dropdown creation, event binding, and filter interactions
@@ -170,10 +172,10 @@ export default class FilterUI {
    */
   renderDropdownContent(columnName) {
     const currentFilter = this.filterManager.getColumnFilter(columnName);
-    
+
     return `
       <div class="tablix-filter-dropdown-header">
-        <h4>${this.table.t('filter.filter')}: ${columnName}</h4>
+        <h4>${this.table.t('filter.filter')}: ${this.escapeHtml(columnName)}</h4>
         <button class="tablix-filter-close" type="button">×</button>
       </div>
       
@@ -227,33 +229,34 @@ export default class FilterUI {
       return `<p class="tablix-filter-empty">${message}</p>`;
     }
     
+    const safeColumnName = this.escapeHtml(columnName);
     let html = `
       <div class="tablix-filter-search">
-        <input type="text" 
-               id="tablix-filter-search-${columnName}" 
-               name="filter-search-${columnName}"
-               placeholder="${this.table.t('filter.searchValues')}" 
+        <input type="text"
+               id="tablix-filter-search-${safeColumnName}"
+               name="filter-search-${safeColumnName}"
+               placeholder="${this.escapeHtml(this.table.t('filter.searchValues'))}"
                class="tablix-filter-search-input">
       </div>
       <div class="tablix-filter-select-all">
         <label>
-          <input type="checkbox" 
-                 id="tablix-filter-select-all-${columnName}" 
-                 name="filter-select-all-${columnName}"
+          <input type="checkbox"
+                 id="tablix-filter-select-all-${safeColumnName}"
+                 name="filter-select-all-${safeColumnName}"
                  class="tablix-filter-select-all-checkbox"> ${this.table.t('filter.selectAll')}
         </label>
       </div>
       <div class="tablix-filter-values">
     `;
-    
+
     uniqueValues.forEach((value, index) => {
       const isChecked = selectedValues.includes(value);
-      const valueId = `tablix-filter-value-${columnName}-${index}`;
+      const valueId = `tablix-filter-value-${safeColumnName}-${index}`;
       html += `
         <label class="tablix-filter-value-item">
-          <input type="checkbox" 
-                 id="${valueId}" 
-                 name="filter-value-${columnName}" 
+          <input type="checkbox"
+                 id="${valueId}"
+                 name="filter-value-${safeColumnName}"
                  value="${this.escapeHtml(value)}" 
                  ${isChecked ? 'checked' : ''}>
           <span class="tablix-filter-value-text">${this.escapeHtml(value)}</span>
@@ -309,7 +312,7 @@ export default class FilterUI {
     
     Object.entries(operators).forEach(([key, op]) => {
       const selected = condition.operator === key ? ' selected' : '';
-      html += `<option value="${key}"${selected}>${op.label}</option>`;
+      html += `<option value="${this.escapeHtml(key)}"${selected}>${this.escapeHtml(op.label)}</option>`;
     });
     
     html += `
@@ -708,8 +711,6 @@ export default class FilterUI {
    * @returns {string} Escaped text
    */
   escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    return escapeHtml(text);
   }
 }

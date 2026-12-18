@@ -270,6 +270,5 @@ export function initializeJQueryWrapper() {
     });
   };
 
-  console.log('TablixJS jQuery plugin initialized successfully (bundled version)');
   return true;
 }
