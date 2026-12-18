@@ -1,5 +1,5 @@
 /**
- * TablixJS jQuery Plugin (Standalone) v1.1.2
+ * TablixJS jQuery Plugin (Standalone) v1.2.0
  * Requires TablixJS and jQuery to be loaded separately
  * (c) 2026 Ivan Zarkovic
  * Released under the MIT License.
@@ -57,7 +57,7 @@
   }
 
   // Library version (keep in sync with package.json)
-  const version = '1.1.2';
+  const version = '1.2.0';
 
   /**
    * TablixJS jQuery plugin: the one implementation behind every jQuery entry point

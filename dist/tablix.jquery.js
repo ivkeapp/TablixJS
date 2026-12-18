@@ -1,5 +1,5 @@
 /**
- * TablixJS with jQuery Wrapper v1.1.2
+ * TablixJS with jQuery Wrapper v1.2.0
  * TablixJS is a lightweight, dependency-free JavaScript library for building powerful, responsive data tables.
  * (c) 2026 Ivan Zarkovic
  * Released under the MIT License.
@@ -7784,7 +7784,7 @@
   }
 
   // Library version (keep in sync with package.json)
-  const version = '1.1.2';
+  const version = '1.2.0';
 
   /**
    * TablixJS jQuery plugin: the one implementation behind every jQuery entry point
