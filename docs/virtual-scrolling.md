@@ -26,12 +26,15 @@ const table = new Table('#container', {
     containerHeight: 400        // Scroll container height in pixels
   },
   
-  // Note: Disable pagination when using virtual scrolling
+  // Virtual scrolling shows all rows in one list: pagination is ignored while it is on,
+  // so it can be turned off
   pagination: {
     enabled: false
   }
 });
 ```
+
+In client mode, virtual scrolling replaces pagination: while it is on, all rows (after filters, search and sorting) are in one scrolling list and no page controls are shown. In server mode (`pagination.mode`, `sorting.mode` or `filtering.mode` set to `'server'`) virtual scrolling is not used: the server sends one page at a time and the table shows it with the pagination controls.
 
 ## Basic Usage
 
@@ -114,12 +117,14 @@ const table = new Table('#advanced-table', {
 
 ### Enable/Disable Virtual Scrolling
 
+`setEnabled()` renders the table again from the first page and returns a Promise:
+
 ```javascript
 // Enable virtual scrolling
-table.virtualScrollManager.setEnabled(true);
+await table.virtualScrollManager.setEnabled(true);
 
-// Disable virtual scrolling
-table.virtualScrollManager.setEnabled(false);
+// Disable virtual scrolling (pagination, if enabled, is shown again)
+await table.virtualScrollManager.setEnabled(false);
 
 // Check if virtual scrolling is enabled
 if (table.virtualScrollManager.isEnabled()) {
@@ -178,7 +183,7 @@ console.log('Performance Statistics:', {
 1. **Use lightweight renderers** - Avoid complex DOM manipulation in cell renderers
 2. **Optimize CSS** - Use efficient selectors and avoid expensive styles
 3. **Monitor performance** - Use built-in performance metrics to tune settings
-4. **Consider pagination** - For extremely large datasets, combine with server-side pagination
+4. **Consider server-side pagination** - For extremely large datasets, load one page at a time from the server instead (virtual scrolling is not used in server mode)
 
 ## Browser Compatibility
 

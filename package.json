@@ -3,7 +3,7 @@
   "version": "1.1.2",
   "description": "TablixJS is a lightweight, dependency-free JavaScript library for building powerful, responsive data tables.",
   "type": "module",
-  "main": "dist/tablixjs.cjs.js",
+  "main": "dist/tablixjs.cjs",
   "module": "dist/tablixjs.esm.js",
   "types": "dist/index.d.ts",
   "unpkg": "dist/tablixjs.umd.min.js",
@@ -12,7 +12,7 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/tablixjs.esm.js",
-      "require": "./dist/tablixjs.cjs.js",
+      "require": "./dist/tablixjs.cjs",
       "browser": "./dist/tablixjs.umd.min.js"
     },
     "./jquery": {

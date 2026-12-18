@@ -20,12 +20,12 @@ npm install tablixjs
 <script src="https://unpkg.com/tablixjs@latest/dist/tablix.jquery.min.js"></script>
 
 <!-- Include TablixJS CSS -->
-<link rel="stylesheet" href="https://unpkg.com/tablixjs@latest/dist/tablix.css">
+<link rel="stylesheet" href="https://unpkg.com/tablixjs@latest/dist/tablixjs.css">
 ```
 
 ### Manual Download
 
-Download the `tablix.jquery.js` and `tablix.css` files from the [releases page](https://github.com/ivkeapp/TablixJS/releases) and include them in your project.
+Download the `tablix.jquery.js` and `tablixjs.css` files from the [releases page](https://github.com/ivkeapp/TablixJS/releases) and include them in your project.
 
 ## Basic Usage
 
@@ -51,7 +51,7 @@ $('#myTable').tablixJS({
 
 ### Alternative Initialization Syntax
 
-You can also use a nested options structure:
+The older nested form is still accepted: the keys inside `options` are merged over the top-level keys.
 
 ```javascript
 $('#myTable').tablixJS({
@@ -64,6 +64,20 @@ $('#myTable').tablixJS({
     selection: { enabled: true, mode: 'multi' }
   }
 });
+```
+
+### Default Options
+
+Options set on `$.fn.tablixJS.defaults` are used by every table the plugin creates. The options you pass are merged over them, nested objects included:
+
+```javascript
+$.fn.tablixJS.defaults = {
+  pagination: { pageSize: 25 },
+  controls: { position: 'both' }
+};
+
+// pageSize 25, controls on both sides, plus sorting
+$('#myTable').tablixJS({ data: myData, columns: myColumns, sorting: { enabled: true } });
 ```
 
 ## Configuration Options
@@ -137,7 +151,27 @@ $('#myTable').tablixJS({
 
 ## Method Calls
 
-Once initialized, you can call methods on the TablixJS instance:
+Once initialized, you can call any public TablixJS method by name. There are two kinds of calls:
+
+- **Methods that return a value** (`getData`, `getOriginalData`, `getSelectedData`, `getSelectedIds`, `getSelectionCount`, `isRowSelected`, `selectAllRows`, `getPaginationInfo`, `getSearchTerm`, `getSearchInfo`, `getActiveFilters`, `getColumnFilter`, `getSortState`, `getOptions`, `getCurrentLanguage`, `getAvailableLanguages`, `hasLanguage`, `t`, `formatDate`, `formatNumber`) run on the **first** element of the set and return its value.
+- **All other methods** run on **every** element of the set and return the jQuery set, so calls can be chained. When such a method fails (for example a server request in `loadData`), the error is written to the console.
+
+```javascript
+// Runs on both tables, then chains
+$('#table1, #table2')
+  .tablixJS('clearAllFilters')
+  .tablixJS('goToPage', 1);
+
+// Returns the value from #table1
+var info = $('#table1, #table2').tablixJS('getPaginationInfo');
+```
+
+To wait for an asynchronous method, call it on the instance, which returns its Promise:
+
+```javascript
+var table = $('#myTable').tablixJS('getInstance');
+await table.loadData(newData);
+```
 
 ### Data Management
 
@@ -145,10 +179,10 @@ Once initialized, you can call methods on the TablixJS instance:
 // Reload table with new data
 $('#myTable').tablixJS('loadData', newDataArray);
 
-// Alternative reload method
+// Alternative reload method (alias of loadData)
 $('#myTable').tablixJS('reload', newDataArray);
 
-// Refresh table with current data
+// Refresh table with current data (alias of refreshTable)
 $('#myTable').tablixJS('refresh');
 
 // Get current data
@@ -183,7 +217,7 @@ var selectedCount = $('#myTable').tablixJS('selectAllRows');
 ### Filtering Methods
 
 ```javascript
-// Apply simple filter
+// Apply simple filter (exact match per column)
 $('#myTable').tablixJS('filter', { name: 'John' });
 
 // Apply advanced column filter
@@ -195,8 +229,11 @@ $('#myTable').tablixJS('applyFilter', 'status', {
 // Clear specific column filter
 $('#myTable').tablixJS('clearFilter', 'status');
 
-// Clear all filters
+// Clear all column filters (from applyFilter and the filter menus)
 $('#myTable').tablixJS('clearAllFilters');
+
+// Clear the simple filters and the column filters (the search term stays)
+$('#myTable').tablixJS('clearFilters');
 ```
 
 ### Sorting Methods
@@ -269,7 +306,7 @@ var options = $('#myTable').tablixJS('getOptions');
 ### Event Handling
 
 ```javascript
-// Add event listener
+// Add event listener on the table itself (see also jQuery Events below)
 $('#myTable').tablixJS('on', 'afterLoad', function(data) {
   console.log('Data loaded:', data);
 });
@@ -284,24 +321,31 @@ $('#myTable').tablixJS('trigger', 'customEvent', customData);
 ### Instance Management
 
 ```javascript
-// Get the underlying TablixJS instance
+// Get the underlying TablixJS instance (null when the element has no table)
 var tablixInstance = $('#myTable').tablixJS('getInstance');
 
-// Destroy the table
+// Wait for the first load and render
+$('#myTable').tablixJS('ready').then(function(table) {
+  console.log('Rows:', table.getData().length);
+});
+
+// Destroy the table (every element of the set)
 $('#myTable').tablixJS('destroy');
 ```
 
+`'ready'` returns the Promise of the first element's table. It is rejected when the first load fails, and also when the element has no table.
+
 ## jQuery Events
 
-The wrapper automatically forwards TablixJS events as jQuery events with the `tablixjs:` prefix:
+The wrapper forwards TablixJS events as jQuery events with the `tablixjs:` prefix. Every handler gets `(event, payload, table)`: the jQuery event, the event data from TablixJS, and the table instance.
 
 ```javascript
 $('#myTable')
-  .on('tablixjs:afterLoad', function(event, data, instance) {
-    console.log('Table loaded with data:', data);
+  .on('tablixjs:afterLoad', function(event, payload, table) {
+    console.log('Table loaded:', table.getData().length, 'rows');
   })
-  .on('tablixjs:selectionChanged', function(event, selectionData, instance) {
-    console.log('Selection changed:', selectionData);
+  .on('tablixjs:selectionChanged', function(event, selection, table) {
+    console.log('Selected rows:', selection.selectedRows.length, selection.selectedData);
   })
   .on('tablixjs:afterFilter', function(event, filterData, instance) {
     console.log('Table filtered:', filterData);
@@ -314,19 +358,28 @@ $('#myTable')
   });
 ```
 
+Attach handlers before you create the table, or on a parent element, to catch the events of the first load: the plugin sends `tablixjs:beforeLoad` right after it creates the table, and `tablixjs:ready` once the first load and render are done.
+
 ### Available jQuery Events
 
-- `tablixjs:afterLoad` - Fired after data is loaded
-- `tablixjs:beforeLoad` - Fired before data loading starts
-- `tablixjs:loadError` - Fired when data loading fails
-- `tablixjs:afterFilter` - Fired after filtering is applied
-- `tablixjs:afterSort` - Fired after sorting is applied
-- `tablixjs:afterPageChange` - Fired after page navigation
-- `tablixjs:afterSearch` - Fired after search is performed
-- `tablixjs:selectionChanged` - Fired when row selection changes
-- `tablixjs:selectAll` - Fired when all rows are selected
-- `tablixjs:rowSelected` - Fired when a row is selected
-- `tablixjs:rowDeselected` - Fired when a row is deselected
+| Event | When |
+|-------|------|
+| `tablixjs:ready` | The first load and render are done (handler gets `(event, table)`) |
+| `tablixjs:beforeLoad`, `tablixjs:afterLoad`, `tablixjs:loadError` | Data loading starts, ends, fails |
+| `tablixjs:beforeServerLoad`, `tablixjs:afterServerLoad`, `tablixjs:serverLoadError` | A server request starts, ends, fails |
+| `tablixjs:beforeRefresh`, `tablixjs:afterRefresh`, `tablixjs:afterRender` | The table is refreshed or rendered |
+| `tablixjs:beforeFilter`, `tablixjs:afterFilter` | A filter is applied or cleared |
+| `tablixjs:beforeSearch`, `tablixjs:afterSearch` | A search runs |
+| `tablixjs:beforeSort`, `tablixjs:afterSort` | Sorting changes |
+| `tablixjs:beforePageChange`, `tablixjs:afterPageChange` | The page changes (payload has `oldPage` and `newPage`) |
+| `tablixjs:beforePageSizeChange`, `tablixjs:afterPageSizeChange` | The page size changes |
+| `tablixjs:beforeSelect`, `tablixjs:afterSelect` | Row selection is about to change, has changed (`afterSelect` payload has `selectedRows` and `selectedData`) |
+| `tablixjs:selectionChanged` | Same as `tablixjs:afterSelect`, sent with it |
+| `tablixjs:selectAll` | All rows were selected (payload has `selectedIds`, `selectedData` and `count`) |
+| `tablixjs:rowClick` | A row was clicked (payload has `rowData` and `rowIndex`) |
+| `tablixjs:afterExport` | A CSV export was made |
+
+There are no separate events for one selected or deselected row: use `tablixjs:selectionChanged` and compare `selectedRows`.
 
 ## Static Methods
 
@@ -339,10 +392,17 @@ var instance = $.fn.tablixJS.getInstance('#myTable');
 // Check if element has TablixJS initialized
 var isInitialized = $.fn.tablixJS.isInitialized('#myTable');
 
-// Destroy all TablixJS instances on the page
-$.fn.tablixJS.destroyAll();
+// Destroy all TablixJS instances made by the plugin (also those whose element
+// was already removed from the page); returns how many were destroyed
+var destroyed = $.fn.tablixJS.destroyAll();
 
-// Get wrapper version
+// Options used by every new table
+$.fn.tablixJS.defaults = { pagination: { pageSize: 25 } };
+
+// The TablixJS Table class
+var Table = $.fn.tablixJS.Table;
+
+// Get wrapper version (the same as the TablixJS version)
 console.log('TablixJS jQuery Wrapper version:', $.fn.tablixJS.version);
 ```
 
@@ -364,6 +424,8 @@ $('#table2').tablixJS('loadData', data2);
 // Or call methods on all tables
 $('.data-table').tablixJS('clearSearch');
 ```
+
+Each table gets its own element ids (for example for the search box and page size select), so several tables, and controls shown both above and below a table (`controls: { position: 'both' }`), work on one page.
 
 ## Integration with Existing jQuery Code
 

@@ -46,23 +46,38 @@ const table = new Table('#container', {
 - **Ctrl+Click** (Cmd+Click on Mac): Add/remove individual rows
 - **Shift+Click**: Select range from last selected row to clicked row
 
+### Links, Buttons and Fields in Cells
+Clicks on links (`a[href]`), buttons, form fields (`input`, `select`, `textarea`, `label`), `summary` and `contenteditable` elements inside a cell keep working and do not select the row. To keep any other element out of selection, give it (or a parent inside the cell) the `data-tablix-no-select` attribute:
+
+```javascript
+{ name: 'actions', title: 'Actions', renderer: (value, row) =>
+  `<span class="icon" data-tablix-no-select onclick="showDetails(${row.id})">ⓘ</span>` }
+```
+
 ## Events
 
 ### beforeSelect
-Fired before a selection changes.
+Fired before a selection changes. Call `event.preventDefault()` to cancel it. When a drag selection starts, the event has `isDragSelection: true` and `dragStart: true`, and cancelling it cancels the whole drag.
 
 ```javascript
-table.eventManager.on('beforeSelect', (event) => {
+table.on('beforeSelect', (event) => {
   console.log('Before select:', event);
-  // event contains: { rowData, rowId, currentSelection, isCtrlClick, isShiftClick }
+  // event contains: { rowData, rowId, currentSelection, isCtrlClick, isShiftClick, isDragSelection }
+
+  // Rows that must not be selected
+  if (event.rowData.locked) {
+    event.preventDefault();
+  }
 });
 ```
 
+Throwing an error in a `beforeSelect` listener also cancels the selection (the error is written to the console). In other event listeners an error is only written to the console: the table operation and the other listeners still run.
+
 ### afterSelect
-Fired after a selection changes.
+Fired after a selection changes. It is not fired when `beforeSelect` cancelled the selection.
 
 ```javascript
-table.eventManager.on('afterSelect', (event) => {
+table.on('afterSelect', (event) => {
   console.log('After select:', event);
   // event contains: { rowData, rowId, selectedRows, selectedData }
 });

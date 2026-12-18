@@ -113,9 +113,14 @@
 <pre><code class="lang-javascript"><span class="hljs-function">await table.<span class="hljs-title">clearFilter</span><span class="hljs-params">(<span class="hljs-string">'status'</span>)</span></span>;
 </code></pre>
 <h4 id="-clearallfilters-"><code>clearAllFilters()</code></h4>
-<p>Clear all active filters.</p>
-<pre><code class="lang-javascript">await <span class="hljs-keyword">table</span>.clearAllFilters();
+<p>Clear all column filters (those set with <code>applyFilter()</code> or in the filter menus).</p>
+<pre><code class="lang-javascript"><span class="hljs-keyword">await</span> table.<span class="hljs-title function_">clearAllFilters</span>();
 </code></pre>
+<h4 id="-clearfilters-"><code>clearFilters()</code></h4>
+<p>Clear the simple filters set with <code>table.filter({ column: value })</code> and the column filters. The global search term stays; clear it with <code>table.clearSearch()</code>.</p>
+<pre><code class="lang-javascript"><span class="hljs-keyword">await</span> table.<span class="hljs-title function_">clearFilters</span>();
+</code></pre>
+<p>Simple filters, column filters, the search term and sorting all apply together: the table shows the rows that pass every filter and the search, in the current sort order.</p>
 <h4 id="-getactivefilters-"><code>getActiveFilters()</code></h4>
 <p>Get all active filters.</p>
 <pre><code class="lang-javascript">const filters = <span class="hljs-keyword">table</span>.getActiveFilters();
@@ -235,23 +240,23 @@
 </code></pre>
 <h2 id="server-side-filtering">Server-Side Filtering</h2>
 <p>For large datasets, implement server-side filtering:</p>
-<pre><code class="lang-javascript"><span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> Table(<span class="hljs-string">'#myTable'</span>, {
-  filtering: {
-    enabled: <span class="hljs-literal">true</span>,
-    mode: <span class="hljs-string">'server'</span>,
-    serverFilterLoader: <span class="hljs-keyword">async</span> (<span class="hljs-keyword">params</span>) =&gt; {
-      <span class="hljs-comment">// params: { filters, sort, page, pageSize }</span>
-      <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> fetch(<span class="hljs-string">'/api/data'</span>, {
-        method: <span class="hljs-string">'POST'</span>,
-        headers: { <span class="hljs-string">'Content-Type'</span>: <span class="hljs-string">'application/json'</span> },
-        body: JSON.stringify(<span class="hljs-keyword">params</span>)
+<pre><code class="lang-javascript"><span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Table</span>(<span class="hljs-string">&#x27;#myTable&#x27;</span>, {
+  <span class="hljs-attr">filtering</span>: {
+    <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span>,
+    <span class="hljs-attr">mode</span>: <span class="hljs-string">&#x27;server&#x27;</span>,
+    <span class="hljs-attr">serverFilterLoader</span>: <span class="hljs-title function_">async</span> (params) =&gt; {
+      <span class="hljs-comment">// params: { page, pageSize, sort, filters, search }</span>
+      <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> <span class="hljs-title function_">fetch</span>(<span class="hljs-string">&#x27;/api/data&#x27;</span>, {
+        <span class="hljs-attr">method</span>: <span class="hljs-string">&#x27;POST&#x27;</span>,
+        <span class="hljs-attr">headers</span>: { <span class="hljs-string">&#x27;Content-Type&#x27;</span>: <span class="hljs-string">&#x27;application/json&#x27;</span> },
+        <span class="hljs-attr">body</span>: <span class="hljs-title class_">JSON</span>.<span class="hljs-title function_">stringify</span>(params)
       });
-
-      <span class="hljs-keyword">const</span> result = <span class="hljs-keyword">await</span> response.json();
-
+      
+      <span class="hljs-keyword">const</span> result = <span class="hljs-keyword">await</span> response.<span class="hljs-title function_">json</span>();
+      
       <span class="hljs-keyword">return</span> {
-        data: result.items,
-        totalRows: result.totalCount
+        <span class="hljs-attr">data</span>: result.<span class="hljs-property">items</span>,
+        <span class="hljs-attr">totalRows</span>: result.<span class="hljs-property">totalCount</span>
       };
     }
   }
@@ -260,14 +265,17 @@
 <h3 id="server-parameters">Server Parameters</h3>
 <p>The <code>serverFilterLoader</code> receives:</p>
 <pre><code class="lang-javascript">{
-  <span class="hljs-attribute">filters</span>: {
-    columnName: { type: <span class="hljs-string">'value'</span>|<span class="hljs-string">'condition'</span>, ... }
+  <span class="hljs-attr">page</span>: <span class="hljs-number">1</span>,
+  <span class="hljs-attr">pageSize</span>: <span class="hljs-number">10</span>,
+  <span class="hljs-attr">sort</span>: { <span class="hljs-attr">column</span>: <span class="hljs-string">&#x27;name&#x27;</span>, <span class="hljs-attr">direction</span>: <span class="hljs-string">&#x27;asc&#x27;</span> },   <span class="hljs-comment">// {} when the table is not sorted</span>
+  <span class="hljs-attr">filters</span>: {                                     <span class="hljs-comment">// {} when there are no filters</span>
+    <span class="hljs-attr">columnName</span>: { <span class="hljs-attr">type</span>: <span class="hljs-string">&#x27;value&#x27;</span>|<span class="hljs-string">&#x27;condition&#x27;</span>, ... }
   },
-  <span class="hljs-selector-tag">sort</span>: { <span class="hljs-attribute">column</span>: <span class="hljs-string">'name'</span>, direction: <span class="hljs-string">'asc'</span> },
-  <span class="hljs-selector-tag">page</span>: 1,
-  <span class="hljs-selector-tag">pageSize</span>: 10
+  <span class="hljs-attr">search</span>: <span class="hljs-string">&#x27;&#x27;</span>                                     <span class="hljs-comment">// global search term</span>
 }
 </code></pre>
+<p>It returns one page: <code>{ data: [...rows of this page], totalRows: number }</code>, where <code>totalRows</code> counts all rows that match. The server pages the rows, also when <code>pagination.mode</code> is left at <code>&#39;client&#39;</code>.</p>
+<p>When <code>serverFilterLoader</code> is the only loader, it also loads the table when no filter is active (the first load, and after the filters are cleared). With a <code>pagination.serverDataLoader</code> as well, that one is used while no filter is active.</p>
 <h2 id="event-handling">Event Handling</h2>
 <p>Listen for filter events to respond to user actions:</p>
 <pre><code class="lang-javascript">table.eventManager.<span class="hljs-literal">on</span>(<span class="hljs-string">'beforeFilter'</span>, <span class="hljs-function"><span class="hljs-params">(data)</span> =&gt;</span> {

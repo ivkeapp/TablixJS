@@ -1,30 +1,24 @@
 name: Publish to NPM
 
+# Publishes only for a version tag (v1.2.3). Pushes and pull requests are built by ci.yml.
+# Release steps: set the version in package.json and src/version.js, commit, then
+#   git tag v1.2.3 && git push origin v1.2.3
 on:
   push:
     tags:
       - 'v*'
-    branches:
-      - main
-      - master
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to publish (without v prefix)'
-        required: true
-        type: string
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    
+
     permissions:
       contents: write
       id-token: write
-    
-    # Only run on main/master branch and version tags
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
-    
+
+    outputs:
+      version: ${{ steps.version.outputs.VERSION }}
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -34,16 +28,22 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           registry-url: 'https://registry.npmjs.org'
+          cache: 'npm'
 
-      - name: Cache dependencies
-        uses: actions/cache@v3
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
+      - name: Check that the tag matches the version in the code
+        id: version
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          PACKAGE_VERSION=$(node -p "require('./package.json').version")
+          SOURCE_VERSION=$(sed -n "s/.*version = '\(.*\)'.*/\1/p" src/version.js)
+          echo "Tag: $VERSION, package.json: $PACKAGE_VERSION, src/version.js: $SOURCE_VERSION"
+          if [ "$VERSION" != "$PACKAGE_VERSION" ] || [ "$VERSION" != "$SOURCE_VERSION" ]; then
+            echo "::error::Tag v$VERSION does not match package.json ($PACKAGE_VERSION) and src/version.js ($SOURCE_VERSION)"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
@@ -56,58 +56,22 @@ jobs:
 
       - name: Verify build outputs
         run: |
-          echo "Checking dist folder contents:"
-          ls -la dist/
-          echo "Verifying required files exist:"
-          test -f dist/tablixjs.esm.js && echo "✓ ESM build exists" || exit 1
-          test -f dist/tablixjs.cjs.js && echo "✓ CJS build exists" || exit 1
-          test -f dist/tablixjs.umd.js && echo "✓ UMD build exists" || exit 1
-          test -f dist/tablixjs.umd.min.js && echo "✓ UMD minified build exists" || exit 1
-          test -f dist/index.d.ts && echo "✓ TypeScript declarations exist" || exit 1
-          test -f dist/tablixjs.css && echo "✓ CSS bundle exists" || exit 1
-
-      - name: Extract version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        id: extract_version
-        run: |
-          VERSION=${GITHUB_REF#refs/tags/v}
-          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-          echo "Extracted version: $VERSION"
-
-      - name: Update package version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          VERSION=${{ steps.extract_version.outputs.VERSION }}
-          npm version $VERSION --no-git-tag-version
-          echo "Updated package.json version to: $VERSION"
-
-      - name: Update package version from input
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          VERSION=${{ github.event.inputs.version }}
-          npm version $VERSION --no-git-tag-version
-          echo "Updated package.json version to: $VERSION"
-
-      - name: Show package info
-        run: |
-          echo "Package name: $(npm pkg get name)"
-          echo "Package version: $(npm pkg get version)"
-          echo "Package description: $(npm pkg get description)"
+          for file in tablixjs.esm.js tablixjs.cjs tablixjs.umd.js tablixjs.umd.min.js \
+                      tablix.jquery.js tablix.jquery.min.js tablix-jquery-plugin.js tablix-jquery-plugin.min.js \
+                      index.d.ts tablixjs.css; do
+            test -f "dist/$file" && echo "✓ dist/$file" || { echo "::error::dist/$file is missing"; exit 1; }
+          done
 
       - name: Dry run publish
         run: npm publish --dry-run
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish to NPM
-        if: success()
         run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
@@ -115,23 +79,15 @@ jobs:
           prerelease: false
           generate_release_notes: true
           body: |
-            ## Changes in ${{ github.ref_name }}
-            
-            - Built with Rollup for multiple module formats (ESM, CJS, UMD)
-            - Includes TypeScript declarations
-            - Complete CSS bundle with themes
-            - Automatic NPM publishing
-            
             ### Installation
             ```bash
-            npm install tablixjs
+            npm install tablixjs@${{ steps.version.outputs.VERSION }}
             ```
-            
+
             ### CDN Usage
             ```html
-            <!-- Via jsDelivr -->
-            <script src="https://cdn.jsdelivr.net/npm/tablixjs@${{ steps.extract_version.outputs.VERSION || github.event.inputs.version }}/dist/tablixjs.umd.min.js"></script>
-            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tablixjs@${{ steps.extract_version.outputs.VERSION || github.event.inputs.version }}/dist/tablixjs.css">
+            <script src="https://cdn.jsdelivr.net/npm/tablixjs@${{ steps.version.outputs.VERSION }}/dist/tablixjs.umd.min.js"></script>
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tablixjs@${{ steps.version.outputs.VERSION }}/dist/tablixjs.css">
             ```
 
       - name: Upload build artifacts
@@ -144,32 +100,33 @@ jobs:
             package.json
           retention-days: 30
 
-  # Optional: Validate package can be installed
+  # Check that the published version can be installed and imported
   validate:
     needs: publish
     runs-on: ubuntu-latest
-    if: always() && needs.publish.result == 'success'
-    
+
     steps:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
 
       - name: Wait for NPM registry update
         run: sleep 60
 
-      - name: Test installation
+      - name: Test installation and import
         run: |
           npm init -y
-          npm install tablixjs
-          echo "✓ Package installed successfully"
-
-      - name: Test imports
-        run: |
+          npm install "tablixjs@${{ needs.publish.outputs.version }}"
           cat > test-import.mjs << 'EOF'
-          import TablixJS from 'tablixjs';
-          console.log('✓ ES Module import successful');
-          console.log('TablixJS constructor:', typeof TablixJS);
+          import TablixJS, { version } from 'tablixjs';
+          console.log('✓ ES Module import successful, version', version);
+          if (typeof TablixJS !== 'function') throw new Error('Default export is not the Table class');
           EOF
           node test-import.mjs
+          cat > test-require.cjs << 'EOF'
+          const { Table, version } = require('tablixjs');
+          if (typeof Table !== 'function') throw new Error('require() does not give the Table class');
+          console.log('✓ CommonJS require successful, version', version);
+          EOF
+          node test-require.cjs

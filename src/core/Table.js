@@ -11,14 +11,22 @@ import SelectionManager from './SelectionManager.js';
 import VirtualScrollManager from './VirtualScroll.js';
 import Localization from './Localization.js';
 import StateManager from './StateManager.js';
+import { mergeOptions, isPlainObject } from './utils.js';
 import { frenchTranslations } from '../locales/fr.js';
 import { spanishTranslations } from '../locales/es.js';
 import { serbianTranslations } from '../locales/sr.js';
 
+// Numbers the tables on the page, so element ids stay unique with several tables
+let tableCount = 0;
+
 export default class Table {
   constructor(container, options = {}) {
     this.container = typeof container === 'string' ? document.querySelector(container) : container;
-    this.options = {
+    // Prefix for the ids of this table's elements (labels need ids)
+    this._uid = `tablix-${++tableCount}`;
+    // Nested option groups are merged with their defaults, so passing
+    // { controls: { position: 'bottom' } } keeps the other control defaults
+    this.options = mergeOptions({
       // Default options
       pagination: {
         enabled: true,
@@ -82,9 +90,8 @@ export default class Table {
       },
       // Localization options
       language: 'en',
-      translations: {},
-      ...options
-    };
+      translations: {}
+    }, options);
 
     // Initialize localization first (before other managers that might use it)
     this.localization = new Localization();
@@ -109,15 +116,15 @@ export default class Table {
     // Initialize managers
     this.eventManager = new EventManager();
     this.columnManager = new ColumnManager(this);
-    this.dataManager = new DataManager(this, options.data || []);
+    this.dataManager = new DataManager(this, this.options.data || []);
     this.renderer = new Renderer(this);
     
     // Initialize state manager for server-side operations
     this.stateManager = new StateManager(this);
     
     // Initialize columns if provided
-    if (options.columns) {
-      this.columnManager.initializeColumns(options.columns);
+    if (this.options.columns) {
+      this.columnManager.initializeColumns(this.options.columns);
     }
     
     // Initialize pagination if enabled
@@ -155,7 +162,14 @@ export default class Table {
       this.virtualScrollManager = new VirtualScrollManager(this, this.options.virtualScroll);
     }
 
-    this.init();
+    // Number of the newest server request (see _loadServerData)
+    this._serverRequestId = 0;
+
+    // Resolves with the table when the first load and render are done, rejects if they fail:
+    // await table.ready before calling methods that need the data
+    this.ready = this.init();
+    // Code that never awaits ready must not get an "unhandled rejection" error
+    this.ready.catch(() => {});
   }
 
   async init() {
@@ -181,7 +195,7 @@ export default class Table {
 
       // The table may have been destroyed while the initial load was running
       if (this._destroyed) {
-        return;
+        return this;
       }
 
       // Mark state as initialized
@@ -193,15 +207,18 @@ export default class Table {
       
       // Explicitly trigger afterRender to ensure selection works on first load
       this.eventManager.trigger('afterRender');
+      return this;
     } catch (error) {
       if (this._destroyed) {
-        return;
+        return this;
       }
       console.error('Failed to initialize table:', error);
       this.eventManager.trigger('loadError', { error, source: 'initialization' });
       if (this.renderer && this.renderer.renderError) {
         this.renderer.renderError(error);
       }
+      // Reject table.ready
+      throw error;
     }
   }
 
@@ -213,6 +230,45 @@ export default class Table {
     return (this.options.pagination && this.options.pagination.mode === 'server') ||
            (this.options.sorting && this.options.sorting.mode === 'server') ||
            (this.options.filtering && this.options.filtering.mode === 'server');
+  }
+
+  /**
+   * Check whether the rows are drawn by virtual scrolling. It shows all rows held in the
+   * browser in one scrolling list, so there are no pages. In server mode the server sends
+   * one page at a time: those rows are rendered normally, with pagination.
+   * @private
+   */
+  _isVirtualScrolling() {
+    return !!(this.virtualScrollManager &&
+      this.virtualScrollManager.isEnabled() &&
+      !this._isServerMode());
+  }
+
+  /**
+   * Choose the server loader for a request. Every loader gets the full params (page, sort,
+   * filters, search), so any of them can answer any request.
+   * Priority: serverFilterLoader while a filter is active, serverSortLoader while a sort is
+   * active, otherwise serverDataLoader; without one, whichever loader is configured.
+   * @param {Object} params - Server params
+   * @returns {Function|null}
+   * @private
+   */
+  _pickServerLoader(params) {
+    const { filtering, sorting, pagination } = this.options;
+    const filterLoader = filtering && filtering.mode === 'server' && typeof filtering.serverFilterLoader === 'function'
+      ? filtering.serverFilterLoader : null;
+    const sortLoader = sorting && sorting.mode === 'server' && typeof sorting.serverSortLoader === 'function'
+      ? sorting.serverSortLoader : null;
+    const dataLoader = pagination && typeof pagination.serverDataLoader === 'function'
+      ? pagination.serverDataLoader : null;
+
+    if (filterLoader && params.filters && Object.keys(params.filters).length > 0) {
+      return filterLoader;
+    }
+    if (sortLoader && params.sort && params.sort.column) {
+      return sortLoader;
+    }
+    return dataLoader || filterLoader || sortLoader;
   }
 
   /**
@@ -228,57 +284,92 @@ export default class Table {
 
     // Get unified parameters from state manager
     const params = this.stateManager.getServerParams();
-    
-    this.stateManager.updateLoading(true);
+
+    // Number every request: when a newer one was sent meanwhile (fast typing, quick page
+    // clicks), this one's answer is out of date and must not replace the table
+    const requestId = ++this._serverRequestId;
+
+    this._setLoading(true);
     this.eventManager.trigger('beforeServerLoad', params);
 
     try {
-      let result;
-      
-      // Determine which loader to use based on the operation
-      // Priority: serverFilterLoader > serverSortLoader > serverDataLoader
-      if (this.options.filtering && 
-          this.options.filtering.mode === 'server' && 
-          this.options.filtering.serverFilterLoader &&
-          Object.keys(params.filters).length > 0) {
-        // Use filter loader if filters are active
-        result = await this.options.filtering.serverFilterLoader(params);
-      } else if (this.options.sorting && 
-                 this.options.sorting.mode === 'server' && 
-                 this.options.sorting.serverSortLoader &&
-                 params.sort && params.sort.column) {
-        // Use sort loader if sort is active and no filters
-        result = await this.options.sorting.serverSortLoader(params);
-      } else if (this.options.pagination && 
-                 this.options.pagination.serverDataLoader) {
-        // Fall back to pagination loader
-        result = await this.options.pagination.serverDataLoader(params);
-      } else {
+      const loader = this._pickServerLoader(params);
+      if (!loader) {
         throw new Error('No server data loader configured for server-side operations');
+      }
+      const result = await loader(params);
+
+      if (this._isStaleRequest(requestId)) {
+        return null;
+      }
+
+      if (!result || !Array.isArray(result.data)) {
+        throw new Error('TablixJS: the server loader must return { data: [...], totalRows: number }');
       }
 
       // Update data manager with server response
       this.dataManager.setServerData(result.data, result.totalRows);
-      
+
       // Update state manager with total rows
       this.stateManager.updatePagination({ totalRows: result.totalRows });
-      
+
       // Update pagination manager info
       if (this.paginationManager) {
         this.paginationManager.updatePaginationInfo(result.totalRows);
       }
 
+      // Loading ends before the render, so the new pagination bar has no loading text
+      this._setLoading(false, { render: false });
+
       // Render the table with the loaded data
       this.renderer.renderTable(result.data);
 
-      this.stateManager.updateLoading(false);
       this.eventManager.trigger('afterServerLoad', { params, result });
-      
+
       return result.data;
     } catch (error) {
-      this.stateManager.updateLoading(false);
+      // A newer request is running: it decides what the table shows
+      if (this._isStaleRequest(requestId)) {
+        return null;
+      }
+      this._setLoading(false);
       this.eventManager.trigger('serverLoadError', { params, error });
       throw error;
+    }
+  }
+
+  /**
+   * Check whether a server request was replaced by a newer one (or the table is gone)
+   * @private
+   */
+  _isStaleRequest(requestId) {
+    return this._destroyed || requestId !== this._serverRequestId;
+  }
+
+  /**
+   * Mark the table as loading from the server, or done loading
+   * @private
+   * @param {boolean} isLoading - Loading state
+   * @param {Object} [options]
+   * @param {boolean} [options.render=true] - Re-render the pagination bar (it shows "Loading...")
+   */
+  _setLoading(isLoading, { render = true } = {}) {
+    this.stateManager.updateLoading(isLoading);
+    if (this.paginationManager) {
+      this.paginationManager.isLoading = isLoading;
+    }
+
+    const wrapper = this.container ? this.container.querySelector('.tablix-wrapper') : null;
+    if (wrapper) {
+      if (isLoading) {
+        wrapper.setAttribute('aria-busy', 'true');
+      } else {
+        wrapper.removeAttribute('aria-busy');
+      }
+    }
+
+    if (render && this.renderer) {
+      this.renderer.renderPagination();
     }
   }
 
@@ -296,13 +387,14 @@ export default class Table {
     // Check if we're in server mode
     const isServerMode = this._isServerMode();
     
-    if (isServerMode && this.stateManager.isReady()) {
-      // For server mode after initialization, always use unified server loading
-      dataToRender = await this._loadServerData();
+    if (isServerMode) {
+      // Server mode: one request with the current state. A change made while the first load
+      // is still running sends its own request, and only the newest answer is shown.
+      await this._loadServerData();
       return; // _loadServerData already renders the table
     }
     
-    if (this.virtualScrollManager && this.virtualScrollManager.isEnabled()) {
+    if (this._isVirtualScrolling()) {
       // Virtual scrolling mode - get all data for virtual scrolling manager
       dataToRender = this.dataManager.getData();
       
@@ -326,6 +418,35 @@ export default class Table {
       dataToRender = this.dataManager.getData();
       this.renderer.renderTable(dataToRender);
     }
+  }
+
+  /**
+   * Show the rows for the current filters, search and sort, rendering once.
+   * Client mode rebuilds the rows from the original data; server mode sends one request
+   * with the current state.
+   * @private
+   * @param {Object} [options]
+   * @param {boolean} [options.resetPage=true] - Go back to the first page
+   */
+  async _applyDataState({ resetPage = true } = {}) {
+    if (this._destroyed) {
+      return;
+    }
+
+    if (!this._isServerMode()) {
+      this.dataManager.recompute();
+    }
+
+    // Both modes: the pagination bar and the server request must agree on the page
+    if (this.paginationManager) {
+      if (resetPage) {
+        this.paginationManager.resetPage();
+      } else {
+        this.paginationManager.updatePaginationInfo();
+      }
+    }
+
+    await this.refreshTable();
   }
 
   /**
@@ -362,7 +483,7 @@ export default class Table {
         throw new Error('Data source must resolve to an array.');
       }
 
-      // Update data and refresh table
+      // Update data (active filters, search and sort apply to the new rows) and refresh table
       this.dataManager.setData(data);
       await this.refreshTable();
       
@@ -407,8 +528,11 @@ export default class Table {
    * Filter data by criteria
    */
   async filter(criteria) {
-    this.dataManager.applyFilter(criteria);
-    await this.refreshTable();
+    this.dataManager.currentFilters = criteria || {};
+    await this._applyDataState();
+    if (this._destroyed) {
+      return;
+    }
     this.eventManager.trigger('afterFilter', criteria);
   }
 
@@ -422,8 +546,11 @@ export default class Table {
       await this.sortingManager.sort(columnName, direction);
     } else {
       // Fallback to legacy sorting
-      this.dataManager.applySorting([{ column: columnName, direction }]);
-      await this.refreshTable();
+      this.dataManager.currentSorts = direction ? [{ column: columnName, direction }] : [];
+      await this._applyDataState();
+      if (this._destroyed) {
+        return;
+      }
       this.eventManager.trigger('afterSort', [{ column: columnName, direction }]);
     }
   }
@@ -445,8 +572,11 @@ export default class Table {
       await this.sortingManager.clearSorting();
     } else {
       // Fallback to legacy sorting
-      this.dataManager.clearSorting();
-      await this.refreshTable();
+      this.dataManager.currentSorts = [];
+      await this._applyDataState();
+      if (this._destroyed) {
+        return;
+      }
       this.eventManager.trigger('afterSort', []);
     }
   }
@@ -462,11 +592,22 @@ export default class Table {
   }
 
   /**
-   * Clear all filters
+   * Clear all filters: the simple ones from filter() and the column filters.
+   * The search term stays; use clearSearch() for it.
    */
   async clearFilters() {
-    this.dataManager.clearFilters();
-    await this.refreshTable();
+    this.dataManager.currentFilters = {};
+
+    // Column filters: clearAllFilters() renders and fires afterFilter itself
+    if (this.filterManager && this.filterManager.columnFilters.size > 0) {
+      await this.filterManager.clearAllFilters();
+      return;
+    }
+
+    await this._applyDataState();
+    if (this._destroyed) {
+      return;
+    }
     this.eventManager.trigger('afterFilter', {});
   }
 
@@ -506,8 +647,11 @@ export default class Table {
       await this.filterManager.clearAllFilters();
     } else {
       // Fallback to legacy method
-      this.dataManager.clearFilters();
-      await this.refreshTable();
+      this.dataManager.currentFilters = {};
+      await this._applyDataState();
+      if (this._destroyed) {
+        return;
+      }
       this.eventManager.trigger('afterFilter', {});
     }
   }
@@ -635,12 +779,21 @@ export default class Table {
    * Enable/disable pagination
    */
   async setPaginationEnabled(enabled) {
+    enabled = Boolean(enabled);
+    if (isPlainObject(this.options.pagination)) {
+      this.options.pagination.enabled = enabled;
+    } else {
+      this.options.pagination = { enabled };
+    }
+
     if (this.paginationManager) {
+      // Disabled pagination shows every row
       this.paginationManager.setEnabled(enabled);
       await this.refreshTable();
     } else if (enabled) {
       // Create pagination manager if it doesn't exist
       this.paginationManager = new PaginationManager(this, this.options.pagination);
+      this.stateManager.updatePagination({ page: 1, pageSize: this.paginationManager.pageSize });
       await this.refreshTable();
     }
   }
@@ -710,17 +863,37 @@ export default class Table {
   /**
    * Update table options
    */
-  async setOptions(newOptions) {
-    this.options = { ...this.options, ...newOptions };
-    
-    // Update pagination options if provided
-    if (newOptions.pagination && this.paginationManager) {
-      this.paginationManager.options = { ...this.paginationManager.options, ...newOptions.pagination };
+  async setOptions(newOptions = {}) {
+    // Merge nested groups, so setOptions({ search: { placeholder: 'x' } }) keeps the other search options
+    this.options = mergeOptions(this.options, newOptions);
+
+    // Managers keep their own copy of their option group
+    const managerOptions = [
+      ['pagination', this.paginationManager],
+      ['sorting', this.sortingManager],
+      ['filtering', this.filterManager],
+      ['search', this.searchManager]
+    ];
+    managerOptions.forEach(([key, manager]) => {
+      if (manager && isPlainObject(newOptions[key])) {
+        manager.options = mergeOptions(manager.options, newOptions[key]);
+      }
+    });
+
+    // Language and translations live in the localization module, not only in options
+    if (isPlainObject(newOptions.translations)) {
+      Object.keys(newOptions.translations).forEach(lang => {
+        this.localization.addTranslations(lang, newOptions.translations[lang]);
+      });
     }
-    
+    if (newOptions.language) {
+      this.localization.setLanguage(newOptions.language);
+      this.ensureLanguageTranslations(newOptions.language);
+    }
+
     // Update selection options if provided
     if (newOptions.selection && this.selectionManager) {
-      this.selectionManager.options = { ...this.selectionManager.options, ...newOptions.selection };
+      this.selectionManager.options = mergeOptions(this.selectionManager.options, newOptions.selection);
       
       // Re-initialize if enabled state changed
       if (newOptions.selection.enabled !== undefined) {
@@ -810,6 +983,7 @@ export default class Table {
   enableSelection() {
     if (this.selectionManager) {
       this.selectionManager.enable();
+      this._syncSelectionOptions();
     }
   }
 
@@ -819,6 +993,7 @@ export default class Table {
   disableSelection() {
     if (this.selectionManager) {
       this.selectionManager.disable();
+      this._syncSelectionOptions();
     }
   }
 
@@ -829,7 +1004,18 @@ export default class Table {
   setSelectionMode(mode) {
     if (this.selectionManager) {
       this.selectionManager.setMode(mode);
+      this._syncSelectionOptions();
     }
+  }
+
+  /**
+   * The selection manager keeps its own copy of the selection options:
+   * show its current state in getOptions() too
+   * @private
+   */
+  _syncSelectionOptions() {
+    const { enabled, mode } = this.selectionManager.options;
+    this.options.selection = { ...(isPlainObject(this.options.selection) ? this.options.selection : {}), enabled, mode };
   }
 
   /**
@@ -899,9 +1085,32 @@ export default class Table {
     
     // Ensure language translations are available
     this.ensureLanguageTranslations(language);
-    
-    // Re-render table to apply new translations
-    this.refreshTable();
+
+    // Re-render table to apply new translations (no new server request)
+    return this._rerender();
+  }
+
+  /**
+   * Render the current rows again, e.g. after a language change.
+   * In server mode the rows already loaded are reused, so no request is sent.
+   * @private
+   * @returns {Promise<void>}
+   */
+  _rerender() {
+    if (this._destroyed) {
+      return Promise.resolve();
+    }
+
+    if (this._isServerMode()) {
+      // Before the first load finishes there is nothing to re-render:
+      // init() renders with the current language when the data arrives
+      if (this.stateManager.isReady()) {
+        this.renderer.renderTable(this.dataManager.getData());
+      }
+      return Promise.resolve();
+    }
+
+    return this.refreshTable();
   }
 
   /**
@@ -940,8 +1149,9 @@ export default class Table {
   addTranslations(language, translations) {
     this.localization.addTranslations(language, translations);
     // If we just added translations for the current language, re-render
-    if (language === this.localization.getCurrentLanguage()) {
-      this.refreshTable();
+    if (typeof language === 'string' &&
+        language.toLowerCase().trim() === this.localization.getCurrentLanguage()) {
+      this._rerender();
     }
   }
 

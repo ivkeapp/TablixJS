@@ -1,4 +1,4 @@
-import { escapeHtml } from './utils.js';
+import { escapeHtml, isInteractiveTarget, toCsvField } from './utils.js';
 
 export default class Renderer {
   constructor(table) {
@@ -8,17 +8,23 @@ export default class Renderer {
   renderTable(data, virtualMode = false) {
     const columns = this.table.columnManager ? this.table.columnManager.getColumns() : (this.table.options.columns || []);
     const controlsOptions = this.table.options.controls;
+    // The fixed-height scroll container is used whenever virtual scrolling is on. Its rows are
+    // managed by the VirtualScrollManager only in client mode (see Table._isVirtualScrolling);
+    // in server mode the page rows are rendered here.
     const isVirtualScrollEnabled = this.table.virtualScrollManager && this.table.virtualScrollManager.isEnabled();
+    const virtualRows = this.table._isVirtualScrolling();
 
     // Preserve search input value and focus state before re-rendering
+    // (controls at the top and the bottom each have a search input)
     let preservedSearchValue = '';
-    let searchInputHadFocus = false;
+    let focusedSearchIndex = -1;
     let cursorPosition = 0;
-    const existingSearchInput = this.table.container.querySelector('.tablix-search-input');
-    if (existingSearchInput) {
-      preservedSearchValue = existingSearchInput.value;
-      searchInputHadFocus = document.activeElement === existingSearchInput;
-      cursorPosition = existingSearchInput.selectionStart || 0;
+    const existingSearchInputs = Array.from(this.table.container.querySelectorAll('.tablix-search-input'));
+    if (existingSearchInputs.length) {
+      focusedSearchIndex = existingSearchInputs.indexOf(document.activeElement);
+      const source = existingSearchInputs[Math.max(focusedSearchIndex, 0)];
+      preservedSearchValue = source.value;
+      cursorPosition = source.selectionStart || 0;
     }
 
     // Determine selection attributes
@@ -83,7 +89,7 @@ export default class Renderer {
     html += '<tbody class="tablix-tbody">';
     
     // For virtual scrolling, only render empty structure or limited rows
-    if (isVirtualScrollEnabled && virtualMode) {
+    if (virtualRows && virtualMode) {
       // Empty body for virtual scrolling - rows will be added by VirtualScrollManager
       html += `<tr class="tablix-placeholder-row" style="display: none;"><td colspan="${columns.length}"></td></tr>`;
     } else if (data.length === 0) {
@@ -92,7 +98,7 @@ export default class Renderer {
       data.forEach((row, index) => {
         // Calculate global row index for pagination
         let globalIndex = index;
-        if (this.table.paginationManager && this.table.paginationManager.options.mode === 'client') {
+        if (this.table.paginationManager && this.table.paginationManager.isClientMode()) {
           const currentPage = this.table.paginationManager.currentPage;
           const pageSize = this.table.paginationManager.pageSize;
           globalIndex = (currentPage - 1) * pageSize + index;
@@ -149,10 +155,9 @@ export default class Renderer {
     
     // Restore search input value immediately after DOM update
     if (preservedSearchValue) {
-      const newSearchInput = this.table.container.querySelector('.tablix-search-input');
-      if (newSearchInput) {
-        newSearchInput.value = preservedSearchValue;
-      }
+      this.table.container.querySelectorAll('.tablix-search-input').forEach(input => {
+        input.value = preservedSearchValue;
+      });
     }
     
     // Render pagination controls if pagination is enabled
@@ -173,8 +178,9 @@ export default class Renderer {
       this.bindSortEvents();
     }
 
-    // Bind row click events if selection is enabled
-    if (this.table.selectionManager && this.table.selectionManager.options.enabled) {
+    // Bind row click events for selection. The handler checks at click time whether selection
+    // is on, so enableSelection() works without a re-render. Virtual scrolling handles its own clicks.
+    if (this.table.selectionManager && !virtualRows) {
       this.bindRowClickEvents();
     }
 
@@ -184,8 +190,8 @@ export default class Renderer {
     }
 
     // Restore focus AFTER all event binding is complete
-    if (searchInputHadFocus) {
-      const newSearchInput = this.table.container.querySelector('.tablix-search-input');
+    if (focusedSearchIndex >= 0) {
+      const newSearchInput = this.table.container.querySelectorAll('.tablix-search-input')[focusedSearchIndex];
       if (newSearchInput) {
         // Use requestAnimationFrame to ensure focus happens after all DOM operations
         requestAnimationFrame(() => {
@@ -211,7 +217,8 @@ export default class Renderer {
     const paginationManager = this.table.paginationManager;
     const info = paginationManager.getInfo();
     
-    if (!paginationManager.options.enabled && paginationManager.options.enabled !== undefined) {
+    // Pagination turned off, or virtual scrolling shows all rows in one list
+    if (!paginationManager.isEnabled()) {
       paginationContainer.innerHTML = '';
       return;
     }
@@ -374,8 +381,9 @@ export default class Renderer {
     // Left side controls
     html += '<div class="tablix-controls-left">';
     
-    // Pagination controls
-    if (controlsOptions.pagination && this.table.paginationManager) {
+    // Pagination controls (not when pagination is turned off)
+    const paginationOn = this.table.paginationManager && this.table.paginationManager.isEnabled();
+    if (controlsOptions.pagination && paginationOn) {
       html += '<div class="tablix-control-group tablix-pagination-controls">';
       html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="firstPage">${this.table.t('pagination.first')}</button>`;
       html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="prevPage">${this.table.t('pagination.previous')}</button>`;
@@ -385,13 +393,15 @@ export default class Renderer {
     }
     
     // Page size control
-    if (controlsOptions.pageSize && this.table.paginationManager) {
+    if (controlsOptions.pageSize && paginationOn) {
       const pageSizeOptions = this.table.paginationManager.options.pageSizeOptions;
       const currentPageSize = this.table.paginationManager.pageSize;
       
+      // Controls can be at the top and the bottom, and a page can have several tables
+      const pageSizeId = `${this.table._uid}-page-size-${position}`;
       html += '<div class="tablix-control-group tablix-page-size-group">';
-      html += `<label for="tablix-page-size-select">${this.table.t('general.show')}:</label>`;
-      html += '<select class="tablix-page-size-select" id="tablix-page-size-select">';
+      html += `<label for="${pageSizeId}">${this.table.t('general.show')}:</label>`;
+      html += `<select class="tablix-page-size-select" id="${pageSizeId}">`;
       pageSizeOptions.forEach(size => {
         const selected = size === currentPageSize ? ' selected' : '';
         html += `<option value="${size}"${selected}>${size}</option>`;
@@ -407,6 +417,13 @@ export default class Renderer {
       html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="refresh" title="${this.table.t('controls.refresh')}">⟳</button>`;
       html += '</div>';
     }
+
+    // Export control: CSV of every row that passes the filters and search
+    if (controlsOptions.export) {
+      html += '<div class="tablix-control-group tablix-export-group">';
+      html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="export" title="${this.escapeHtml(this.table.t('controls.export'))}">CSV</button>`;
+      html += '</div>';
+    }
     
     html += '</div>'; // Close left controls
     
@@ -419,10 +436,11 @@ export default class Renderer {
       const placeholderText = searchOptions.placeholder || this.table.t('search.placeholder');
       
       html += '<div class="tablix-control-group tablix-search-group">';
-      html += `<input type="text" 
-                      class="tablix-search-input" 
-                      id="tablix-search-input" 
+      html += `<input type="text"
+                      class="tablix-search-input"
+                      id="${this.table._uid}-search-${position}"
                       name="table-search"
+                      aria-label="${this.escapeHtml(placeholderText)}"
                       placeholder="${this.escapeHtml(placeholderText)}" />`;
       html += `<button type="button" class="tablix-btn tablix-search-clear" title="${this.table.t('search.clear')}" style="display: none;">✕</button>`;
       html += '</div>';
@@ -442,9 +460,8 @@ export default class Renderer {
     const wrapper = this.table.container.querySelector('.tablix-wrapper');
     if (!wrapper) return;
 
-    // Page size selector
-    const pageSizeSelect = wrapper.querySelector('.tablix-page-size-select');
-    if (pageSizeSelect) {
+    // Page size selectors of the controls (top and bottom); the pagination bar binds its own
+    wrapper.querySelectorAll('.tablix-controls .tablix-page-size-select').forEach(pageSizeSelect => {
       pageSizeSelect.addEventListener('change', async (e) => {
         try {
           const newPageSize = parseInt(e.target.value);
@@ -453,7 +470,7 @@ export default class Renderer {
           console.error('Failed to change page size:', error);
         }
       });
-    }
+    });
 
     // Control buttons
     wrapper.addEventListener('click', async (e) => {
@@ -518,32 +535,10 @@ export default class Renderer {
    */
   handleExport() {
     const data = this.table.getData();
-    const columns = this.table.options.columns || [];
-    
-    // Simple CSV export
-    let csv = columns.map(col => col.title || col.name).join(',') + '\n';
-    
-    data.forEach(row => {
-      const values = columns.map(col => {
-        const value = row[col.name];
-        
-        // Handle complex objects
-        if (typeof value === 'object' && value !== null && !(value instanceof Date)) {
-          return `"${JSON.stringify(value).replace(/"/g, '""')}"`;
-        }
-        
-        // Simple CSV escaping for strings
-        if (typeof value === 'string' && value.includes(',')) {
-          return `"${value.replace(/"/g, '""')}"`;
-        }
-        
-        return value;
-      });
-      csv += values.join(',') + '\n';
-    });
+    const csv = this.buildCsv(data);
     
     // Download CSV
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -554,6 +549,23 @@ export default class Renderer {
     URL.revokeObjectURL(url);
     
     this.table.eventManager.trigger('afterExport', { data, format: 'csv' });
+  }
+
+  /**
+   * Build CSV text (RFC 4180) for rows: a header line with the column titles, then one line per row
+   * @param {Array} data - Rows to export
+   * @returns {string} CSV text, starting with a UTF-8 byte order mark
+   */
+  buildCsv(data) {
+    const columns = this.table.options.columns || [];
+    const lines = [columns.map(col => toCsvField(col.title || col.name))];
+
+    data.forEach(row => {
+      lines.push(columns.map(col => toCsvField(row[col.name])));
+    });
+
+    // The byte order mark makes Excel read the file as UTF-8 (č, ć, š, ž, đ)
+    return '\uFEFF' + lines.map(fields => fields.join(',')).join('\r\n') + '\r\n';
   }
 
   /**
@@ -603,15 +615,21 @@ export default class Renderer {
     if (!tbody) return;
 
     tbody.addEventListener('click', (e) => {
+      const selectionManager = this.table.selectionManager;
+      if (!selectionManager || !selectionManager.options.enabled) return;
+
       const row = e.target.closest('.tablix-row');
       if (!row || row.classList.contains('tablix-empty-row')) return;
+
+      // Links, buttons and form fields in a cell keep working and do not select the row
+      if (isInteractiveTarget(e.target, row)) return;
 
       const globalRowIndex = parseInt(row.dataset.rowIndex, 10);
       if (isNaN(globalRowIndex)) return;
 
       // Convert global index to local index for current page data
       let localRowIndex = globalRowIndex;
-      if (this.table.paginationManager && this.table.paginationManager.options.mode === 'client') {
+      if (this.table.paginationManager && this.table.paginationManager.isClientMode()) {
         const currentPage = this.table.paginationManager.currentPage;
         const pageSize = this.table.paginationManager.pageSize;
         localRowIndex = globalRowIndex - (currentPage - 1) * pageSize;

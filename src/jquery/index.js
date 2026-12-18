@@ -1,27 +1,30 @@
 /**
- * TablixJS jQuery Wrapper Bundle
- * This file bundles TablixJS core with the jQuery wrapper for standalone use
+ * TablixJS jQuery bundle (dist/tablix.jquery.js)
+ * TablixJS core together with the jQuery plugin: load jQuery first, then this file.
  */
 
 // Import TablixJS core (default export is the Table class)
 import Table from '../index.js';
+import { findJQuery, installTablixJQuery } from './plugin.js';
 
-// Import the jQuery wrapper initializer
-import { initializeJQueryWrapper } from './tablixjs-jquery-bundled.js';
-
-// Create TablixJS object with both the Table class and named export
+// TablixJS is the Table class; TablixJS.Table is the same class
 const TablixJS = Table;
 TablixJS.Table = Table;
 
-// Expose TablixJS globally FIRST (before importing jQuery wrapper)
+// Expose TablixJS globally
 if (typeof window !== 'undefined') {
   window.TablixJS = TablixJS;
-} else if (typeof global !== 'undefined') {
-  global.TablixJS = TablixJS;
+} else if (typeof globalThis !== 'undefined') {
+  globalThis.TablixJS = TablixJS;
 }
 
-// Initialize the jQuery wrapper (this ensures the function is called and not tree-shaken)
-initializeJQueryWrapper();
+const $ = findJQuery();
+if ($) {
+  installTablixJQuery($, Table);
+} else {
+  // jQuery not available - TablixJS still works, without $.fn.tablixJS
+  console.warn('TablixJS jQuery wrapper: jQuery is not available. The wrapper will not be registered.');
+}
 
-// Export TablixJS as default (no named exports to avoid the warning)
+// Export TablixJS as default (no named exports to avoid the UMD warning)
 export default TablixJS;

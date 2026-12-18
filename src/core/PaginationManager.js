@@ -40,10 +40,21 @@ export default class PaginationManager {
   }
 
   /**
+   * Whether the rows are paged in the browser. When the table loads from the server
+   * (pagination, sorting or filtering in server mode), the server sends one page at a time
+   * and its totalRows counts the rows.
+   * @returns {boolean}
+   */
+  isClientMode() {
+    const serverTable = !!(this.table && typeof this.table._isServerMode === 'function' && this.table._isServerMode());
+    return this.options.mode === 'client' && !serverTable;
+  }
+
+  /**
    * Update pagination information based on current data
    */
   updatePaginationInfo(totalRows = null) {
-    if (this.options.mode === 'client') {
+    if (this.isClientMode()) {
       // For client-side pagination, calculate from filtered data
       this.totalRows = this.table.dataManager.filteredData.length;
     } else {
@@ -70,7 +81,7 @@ export default class PaginationManager {
    * For server-side: return cached data or trigger load
    */
   async getPageData() {
-    if (this.options.mode === 'client') {
+    if (this.isClientMode()) {
       return this.getClientPageData();
     } else {
       return await this.getServerPageData();
@@ -81,6 +92,11 @@ export default class PaginationManager {
    * Get page data for client-side pagination
    */
   getClientPageData() {
+    // Pagination turned off: every row is on the one page
+    if (!this.isEnabled()) {
+      return this.table.dataManager.filteredData;
+    }
+
     const start = (this.currentPage - 1) * this.pageSize;
     const end = start + this.pageSize;
     return this.table.dataManager.filteredData.slice(start, end);
@@ -91,7 +107,7 @@ export default class PaginationManager {
    * Returns the data that is currently displayed on the page
    */
   getCurrentPageData() {
-    if (this.options.mode === 'client') {
+    if (this.isClientMode()) {
       return this.getClientPageData();
     } else {
       // For server-side pagination, return the currently cached data
@@ -115,6 +131,11 @@ export default class PaginationManager {
    * Navigate to specific page
    */
   async goToPage(pageNumber) {
+    // With pagination turned off there is only one page
+    if (!this.isEnabled()) {
+      return;
+    }
+
     const targetPage = Math.max(1, Math.min(pageNumber, this.totalPages));
     
     if (targetPage === this.currentPage) {
@@ -189,36 +210,54 @@ export default class PaginationManager {
    * Change page size
    */
   async changePageSize(newPageSize) {
+    newPageSize = Number(newPageSize);
+    if (!Number.isInteger(newPageSize) || newPageSize < 1) {
+      console.warn(`TablixJS: invalid page size "${newPageSize}"`);
+      return;
+    }
+
     if (newPageSize === this.pageSize) {
       return;
     }
 
     const oldPageSize = this.pageSize;
-    this.pageSize = newPageSize;
+    const oldPage = this.currentPage;
 
     // Try to maintain current position in the dataset
-    const currentRow = (this.currentPage - 1) * oldPageSize;
+    const currentRow = (oldPage - 1) * oldPageSize;
     const newPage = Math.floor(currentRow / newPageSize) + 1;
 
-    this.updatePaginationInfo();
-    
-    // Update state manager
-    if (this.table.stateManager) {
-      this.table.stateManager.updatePagination({ 
-        pageSize: newPageSize,
-        page: newPage
-      });
-    }
-    
     this.table.eventManager.trigger('beforePageSizeChange', {
       oldPageSize,
-      newPageSize: this.pageSize,
-      oldPage: this.currentPage,
+      newPageSize,
+      oldPage,
       newPage
     });
 
+    this.pageSize = newPageSize;
     this.currentPage = newPage;
-    await this.table.refreshTable();
+    this.updatePaginationInfo();
+
+    // Update state manager
+    if (this.table.stateManager) {
+      this.table.stateManager.updatePagination({
+        pageSize: newPageSize,
+        page: this.currentPage
+      });
+    }
+
+    try {
+      await this.table.refreshTable();
+    } catch (error) {
+      // Loading failed (server mode): keep showing the old page size and page
+      this.pageSize = oldPageSize;
+      this.currentPage = oldPage;
+      this.updatePaginationInfo();
+      if (this.table.stateManager) {
+        this.table.stateManager.updatePagination({ pageSize: oldPageSize, page: oldPage });
+      }
+      throw error;
+    }
 
     this.table.eventManager.trigger('afterPageSizeChange', {
       oldPageSize,
@@ -228,18 +267,24 @@ export default class PaginationManager {
   }
 
   /**
-   * Reset pagination to first page (useful after filtering/sorting)
+   * Go back to the first page and recount the pages, without rendering
+   * (the caller renders once when its whole change is done)
    */
-  async resetToFirstPage() {
+  resetPage() {
     this.currentPage = 1;
     this.updatePaginationInfo();
-    
+
     // Update state manager
     if (this.table.stateManager) {
       this.table.stateManager.updatePagination({ page: 1 });
     }
-    
-    // Use table's refreshTable instead of local method
+  }
+
+  /**
+   * Reset pagination to first page and render
+   */
+  async resetToFirstPage() {
+    this.resetPage();
     await this.table.refreshTable();
   }
 
@@ -305,10 +350,25 @@ export default class PaginationManager {
   }
 
   /**
-   * Enable/disable pagination
+   * Check whether rows are split into pages.
+   * Not with virtual scrolling (client mode): it shows all rows in one scrolling list.
+   */
+  isEnabled() {
+    if (this.options.enabled === false) {
+      return false;
+    }
+    return !(this.table && typeof this.table._isVirtualScrolling === 'function' &&
+      this.table._isVirtualScrolling());
+  }
+
+  /**
+   * Enable/disable pagination.
+   * Disabled pagination shows every row; the caller re-renders the table.
    */
   setEnabled(enabled) {
     this.options.enabled = enabled;
+    // Back to page 1, so row numbering starts at the first row in both states
+    this.resetPage();
     this.table.renderer.renderPagination();
   }
 
@@ -316,24 +376,38 @@ export default class PaginationManager {
    * Switch between client and server mode
    */
   async setMode(mode, serverDataLoader = null) {
+    if (mode !== 'client' && mode !== 'server') {
+      throw new Error(`TablixJS: pagination mode must be "client" or "server", got "${mode}"`);
+    }
+
     if (mode === this.options.mode) {
       return;
     }
 
-    this.options.mode = mode;
-    if (mode === 'server' && serverDataLoader) {
-      this.options.serverDataLoader = serverDataLoader;
+    const loader = serverDataLoader || this.options.serverDataLoader;
+    if (mode === 'server' && typeof loader !== 'function') {
+      throw new Error('TablixJS: server pagination needs a serverDataLoader function');
     }
 
-    // Reset to first page when switching modes
-    this.currentPage = 1;
-    this.updatePaginationInfo();
-    
-    // Update state manager
-    if (this.table.stateManager) {
-      this.table.stateManager.updatePagination({ page: 1 });
+    this.options.mode = mode;
+    if (mode === 'server') {
+      this.options.serverDataLoader = loader;
+    } else {
+      // Client mode counts the rows it has; the server total no longer applies
+      this.table.dataManager.serverTotalRows = null;
     }
-    
-    await this.table.refreshTable();
+
+    // The table reads the mode and loader from its own options to decide where rows come from
+    const tableOptions = this.table.options.pagination;
+    if (tableOptions && typeof tableOptions === 'object') {
+      tableOptions.mode = mode;
+      if (mode === 'server') {
+        tableOptions.serverDataLoader = loader;
+      }
+    }
+
+    // Back to page 1 and render once: client mode rebuilds the rows it has,
+    // server mode loads the first page
+    await this.table._applyDataState();
   }
 }

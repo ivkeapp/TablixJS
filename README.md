@@ -208,9 +208,10 @@ TablixJS provides multiple build formats:
 
 - **`dist/tablixjs.umd.min.js`** - Minified UMD build for browsers (global `TablixJS`)
 - **`dist/tablixjs.esm.js`** - ES Module build for modern bundlers
-- **`dist/tablixjs.cjs.js`** - CommonJS build for Node.js
+- **`dist/tablixjs.cjs`** - CommonJS build (`require('tablixjs')`)
 - **`dist/tablix.jquery.js`** - TablixJS + jQuery wrapper bundled (requires jQuery)
 - **`dist/tablix-jquery-plugin.js`** - jQuery plugin only (requires TablixJS + jQuery loaded separately)
+- **`dist/index.d.ts`** - TypeScript types (also for the jQuery plugin)
 - **`dist/tablixjs.css`** - Complete CSS with all styles
 - **`dist/tablixjs-theme-dark.css`** - Dark theme
 - **`dist/tablixjs-theme-default.css`** - Default theme
@@ -240,7 +241,7 @@ Single file containing both TablixJS and jQuery wrapper:
   
   <script>
     $(document).ready(function() {
-      $('#myTable').tablixjs({
+      $('#myTable').tablixJS({
         data: [
           { id: 1, name: 'John Doe', email: 'john@example.com', role: 'Admin' },
           { id: 2, name: 'Jane Smith', email: 'jane@example.com', role: 'User' }
@@ -275,8 +276,8 @@ Load TablixJS core and jQuery plugin separately:
 
 <script>
   // Use jQuery API
-  $('#myTable').tablixjs(options);
-  
+  $('#myTable').tablixJS(options);
+
   // Or mix with vanilla API
   const table = new TablixJS.Table('#otherTable', options);
 </script>
@@ -285,17 +286,14 @@ Load TablixJS core and jQuery plugin separately:
 #### **Option 3: NPM Import**
 
 ```javascript
-// Import bundled jQuery version
+// Import bundled jQuery version (jQuery must be global: window.jQuery)
 import 'tablixjs/jquery';
 
 // Use jQuery as normal
-$('#myTable').tablixjs(options);
+$('#myTable').tablixJS(options);
 
 // Access the instance
-const tableInstance = $('#myTable').data('tablixjs');
-  </script>
-</body>
-</html>
+const tableInstance = $('#myTable').tablixJS('getInstance');
 ```
 
 #### **jQuery Method Calls**
@@ -326,21 +324,34 @@ $('#myTable').tablixJS('nextPage');
 $('#myTable').tablixJS('goToPage', 3);
 $('#myTable').tablixJS('changePageSize', 25);
 
+// Wait for the first load
+$('#myTable').tablixJS('ready').then(function(table) { /* ... */ });
+
 // Destroy table
 $('#myTable').tablixJS('destroy');
+
+// Destroy every table made by the plugin; returns the count
+$.fn.tablixJS.destroyAll();
 ```
+
+Methods that return a value (`getData`, `getSelectedIds`, `getPaginationInfo`, ...) read the first element of the set. Every other method runs on all elements and returns the jQuery set, so calls can be chained.
 
 #### **jQuery Events**
 
+Handlers get `(event, payload, table)`:
+
 ```javascript
 $('#myTable')
-  .on('tablixjs:afterLoad', function(event, data) {
-    console.log('Data loaded:', data);
+  .on('tablixjs:ready', function(event, table) {
+    console.log('First load done:', table.getData().length, 'rows');
   })
-  .on('tablixjs:selectionChanged', function(event, selectionData) {
-    console.log('Selection changed:', selectionData.selectedIds);
+  .on('tablixjs:afterLoad', function(event, payload, table) {
+    console.log('Data loaded');
   })
-  .on('tablixjs:afterFilter', function(event, filterData) {
+  .on('tablixjs:selectionChanged', function(event, selection, table) {
+    console.log('Selection changed:', selection.selectedRows, selection.selectedData);
+  })
+  .on('tablixjs:afterFilter', function(event, filterData, table) {
     console.log('Filter applied');
   });
 ```
@@ -373,13 +384,17 @@ const table = new Table('#tableContainer', {
   },
   controls: {
     enabled: true,            // Automatically generate controls
-    pagination: true,         // Show pagination controls  
+    search: true,             // Show search box
+    pagination: true,         // Show pagination controls
     pageSize: true,           // Show page size selector
     refresh: true,            // Show refresh button
-    position: 'top'           // Controls position
+    export: true,             // Show CSV export button (off by default)
+    position: 'top'           // 'top', 'bottom' or 'both'
   }
 });
 ```
+
+Options are merged deeply with the defaults, so `controls: { position: 'bottom' }` keeps the other control settings. With `position: 'both'` the search box and page size select appear above and below the table and stay in step. `table.ready` is a Promise that resolves with the table when the first load and render are done.
 
 > For advanced column formatting examples, see [Column Formatting Demo](examples/column-formatting-demo.html) and [Column Formatting Usage](examples/column-formatting-usage.js). For column widths (`width`, `minWidth`, `maxWidth`, `'fit-content'`), see [Column Width](docs/column-formatting.md#column-width).
 
@@ -408,7 +423,7 @@ TablixJS follows a modular architecture with dedicated managers for each major f
 
 | Wrapper | Purpose | Status |
 |---------|---------|--------|
-| **tablixjs-jquery.js** | jQuery plugin wrapper | ✅ Complete |
+| **jquery/plugin.js** | jQuery plugin wrapper | ✅ Complete |
 | **TableReact.jsx** | React component wrapper | 🔄 In Progress |
 | **Vue Integration** | Vue.js component | 📋 Planned |
 | **Angular Integration** | Angular component | 📋 Planned |
@@ -430,7 +445,11 @@ TablixJS/
 │   │   ├── Renderer.js         # DOM rendering
 │   │   ├── EventManager.js     # Event system
 │   │   ├── ColumnManager.js    # Column management
-│   │   └── VirtualScroll.js    # Virtual scrolling
+│   │   ├── StateManager.js     # Table state (page, sort, filters, search)
+│   │   ├── Localization.js     # Translations and number/date formatting
+│   │   ├── VirtualScroll.js    # Virtual scrolling
+│   │   └── utils.js            # Shared helpers (escaping, option merge)
+│   ├── locales/                # Built-in translations (en, fr, es, sr)
 │   ├── styles/                 # CSS stylesheets
 │   │   ├── tablix.css         # Main stylesheet (imports all)
 │   │   ├── table-core.css     # Base table styles
@@ -444,10 +463,15 @@ TablixJS/
 │   │       ├── default.css    # Default light theme
 │   │       └── dark.css       # Dark theme
 │   ├── jquery/                # jQuery wrapper
-│   │   ├── index.js           # jQuery wrapper entry point
-│   │   └── tablixjs-jquery.js # jQuery plugin implementation
-│   └── react/                 # React wrapper
-│       └── TableReact.jsx     # React component
+│   │   ├── plugin.js          # jQuery plugin implementation
+│   │   ├── index.js           # Bundle entry: TablixJS + plugin (tablix.jquery.js)
+│   │   ├── plugin-standalone.js # Plugin only, uses global TablixJS (tablix-jquery-plugin.js)
+│   │   └── tablixjs-jquery.js # ES module entry for the standalone plugin
+│   ├── react/                 # React wrapper
+│   │   └── TableReact.jsx     # React component
+│   ├── index.js               # Package entry (Table, version)
+│   ├── index.d.ts             # TypeScript types
+│   └── version.js             # Library version
 ├── examples/                  # Usage examples and demos
 ├── docs/                     # Documentation files
 ├── LICENSE                   # MIT license
@@ -586,7 +610,7 @@ const table = new Table('#searchableTable', {
 });
 
 // Programmatic search
-table.search('john doe');
+table.setSearchTerm('john doe');
 table.clearSearch();
 ```
 
@@ -704,9 +728,10 @@ const table = new Table('#multiLangTable', {
   }
 });
 
-// Dynamic language switching
-table.setLanguage('es'); // Switch to Spanish
-table.setLanguage('fr'); // Switch to French
+// Dynamic language switching (returns a Promise; the table is rendered again)
+await table.setLanguage('es'); // Switch to Spanish
+await table.setLanguage('fr'); // Switch to French
+// 'sr' (Serbian, Latin script) formats numbers and dates as 'sr-Latn-RS'
 
 // Add custom translations
 table.addTranslations('de', {
@@ -725,7 +750,7 @@ console.log(table.t('pagination.showingRecords', {
 const price = table.formatNumber(1234.56, { style: 'currency', currency: 'EUR' });
 console.log(price); // "1 234,56 €" in French locale
 ```
-```javascript
+
 ### **Event System**
 ```javascript
 // Pagination events
@@ -733,7 +758,7 @@ table.on('afterPageChange', ({ oldPage, newPage }) => {
   console.log(`Navigated from page ${oldPage} to ${newPage}`);
 });
 
-table.on('beforePageLoad', ({ page, pageSize }) => {
+table.on('beforeServerLoad', ({ page, pageSize, sort, filters, search }) => {
   console.log('Loading data from server...');
 });
 
@@ -743,13 +768,13 @@ table.on('afterFilter', (criteria) => {
 });
 
 // Search events
-table.on('afterSearch', ({ query, results }) => {
-  console.log(`Search for "${query}" returned ${results.length} results`);
+table.on('afterSearch', ({ searchTerm, resultsCount }) => {
+  console.log(`Search for "${searchTerm}" returned ${resultsCount} results`);
 });
 
 // Sorting events
-table.on('afterSort', ({ column, direction }) => {
-  console.log(`Sorted by ${column} in ${direction} order`);
+table.on('afterSort', ({ columnName, direction }) => {
+  console.log(`Sorted by ${columnName} in ${direction} order`);
 });
 ```
 
@@ -810,20 +835,22 @@ table.disableSelection();
 table.setSelectionMode('single');     // Change mode dynamically
 ```
 
+Clicks on links, buttons and form fields inside a cell keep working and do not select the row. To keep a whole element out of selection, give it the `data-tablix-no-select` attribute.
+
 ### **Selection Events**
 
 ```javascript
 // Before selection changes
-table.eventManager.on('beforeSelect', (event) => {
+table.on('beforeSelect', (event) => {
   console.log('About to select:', event.rowData);
   console.log('Current selection:', event.currentSelection);
-  
-  // Optionally prevent selection by throwing an error
-  // if (event.rowData.locked) throw new Error('Row is locked');
+
+  // Optionally prevent the selection (also a drag selection starting on this row)
+  if (event.rowData.locked) event.preventDefault();
 });
 
 // After selection changes
-table.eventManager.on('afterSelect', (event) => {
+table.on('afterSelect', (event) => {
   console.log('Selected rows:', event.selectedRows);
   console.log('Selected data:', event.selectedData);
   
@@ -1528,10 +1555,12 @@ Explore individual features with focused examples:
 new Table(container, options)
 
 // Data methods
+table.ready                       // Promise: resolves with the table after the first load
 table.loadData(data)              // Load data (array, URL, or function)
-table.getData()                   // Get current data
-table.getFilteredData()           // Get filtered data
-table.refreshData()               // Reload data from source
+table.getData()                   // Get current data (filtered, searched and sorted)
+table.getOriginalData()           // Get all loaded data
+table.refreshTable()              // Render again (server mode: load the current page again)
+table.destroy()                   // Remove the table and all its listeners
 
 // Pagination methods
 table.nextPage()                  // Go to next page
@@ -1539,6 +1568,7 @@ table.prevPage()                  // Go to previous page
 table.goToPage(page)              // Go to specific page
 table.changePageSize(size)        // Change page size
 table.getPaginationInfo()         // Get pagination state
+table.setPaginationEnabled(bool)  // Turn pagination on or off
 
 // Selection methods
 table.selectRows(ids)             // Select rows by ID
@@ -1549,24 +1579,29 @@ table.getSelectedIds()            // Get selected row IDs
 table.getSelectionCount()         // Get selection count
 
 // Sorting methods
-table.sortBy(column, direction)   // Sort by column
-table.clearSort()                 // Clear sorting
+table.sort(column, direction)     // Sort by column ('asc', 'desc' or null)
+table.toggleSort(column)          // Cycle a column's sort
+table.clearSorting()              // Clear sorting
 table.getSortState()              // Get current sort state
 
 // Filtering methods
+table.filter(criteria)            // Simple filter: { column: exactValue }
 table.applyFilter(column, filter) // Apply column filter
 table.clearFilter(column)         // Clear column filter
-table.clearAllFilters()           // Clear all filters
-table.getFilterState()            // Get current filter state
+table.clearAllFilters()           // Clear all column filters
+table.clearFilters()              // Clear simple and column filters (search stays)
+table.getActiveFilters()          // Get active column filters
+table.getColumnFilter(column)     // Get one column's filter
 
 // Search methods
-table.search(query)               // Apply global search
+table.setSearchTerm(query)        // Apply global search
 table.clearSearch()               // Clear search
-table.getSearchQuery()            // Get current search query
+table.getSearchTerm()             // Get current search term
+table.getSearchInfo()             // Get search state
 
 // Localization methods
 table.t(key, params)              // Get translated string
-table.setLanguage(language)       // Change current language
+table.setLanguage(language)       // Change current language (returns a Promise)
 table.addTranslations(lang, obj)  // Add language translations
 table.getCurrentLanguage()        // Get current language
 table.formatNumber(num, options)  // Format number with locale
@@ -1575,7 +1610,7 @@ table.formatDate(date, options)   // Format date with locale
 // Event methods
 table.on(event, callback)         // Add event listener
 table.off(event, callback)        // Remove event listener
-table.emit(event, data)           // Emit custom event
+table.trigger(event, data)        // Trigger custom event
 ```
 
 ## ⚡ Performance
@@ -1639,9 +1674,9 @@ ReferenceError: exports is not defined
 - Use CommonJS with `require()` for standard packages
 ```javascript
 // ESM (when "type": "module" in package.json)
-import TablixJS from 'tablixjs';
+import Table from 'tablixjs';
 
-// CommonJS (standard Node.js)
+// CommonJS (standard Node.js), loads dist/tablixjs.cjs
 const { Table } = require('tablixjs');
 ```
 
@@ -1745,27 +1780,18 @@ columns: [
 
 ### **Feature-Specific Issues**
 
-#### **Pagination Not Rebuilding Properly**
+#### **Turning Pagination On or Off**
 **Problem**: Disabled pagination still shows controls, table doesn't show all data.
-**Solution**: Re-initialize table when changing pagination state:
+**Solution**: Use `setPaginationEnabled`, which renders the table again:
 ```javascript
-function togglePagination() {
+async function togglePagination() {
   paginationEnabled = !paginationEnabled;
-  const currentData = table.getOriginalData();
-  initializeTable(currentData, {
-    pagination: { enabled: paginationEnabled }
-  });
+  await table.setPaginationEnabled(paginationEnabled);
 }
 ```
 
-#### **Virtual Scroll vs Pagination Conflicts**
-**Problem**: Both virtual scrolling and pagination active simultaneously.
-**Solution**: Make features mutually exclusive:
-```javascript
-if (paginationEnabled && virtualScrollEnabled) {
-  virtualScrollEnabled = false;  // Disable conflicting feature
-}
-```
+#### **Virtual Scroll and Pagination**
+In client mode, virtual scrolling shows all rows in one scrolling list: while it is on, pagination is ignored and no page controls are shown. `table.virtualScrollManager.setEnabled(bool)` switches it at runtime and renders the table again. In server mode, virtual scrolling is not used and the table shows the rows of the current page.
 
 #### **Theme Switching Not Working**
 **Problem**: Dark theme not applying properly.

@@ -88,11 +88,20 @@ await table.clearFilter('status');
 ```
 
 #### `clearAllFilters()`
-Clear all active filters.
+Clear all column filters (those set with `applyFilter()` or in the filter menus).
 
 ```javascript
 await table.clearAllFilters();
 ```
+
+#### `clearFilters()`
+Clear the simple filters set with `table.filter({ column: value })` and the column filters. The global search term stays; clear it with `table.clearSearch()`.
+
+```javascript
+await table.clearFilters();
+```
+
+Simple filters, column filters, the search term and sorting all apply together: the table shows the rows that pass every filter and the search, in the current sort order.
 
 #### `getActiveFilters()`
 Get all active filters.
@@ -187,7 +196,7 @@ const table = new Table('#myTable', {
     enabled: true,
     mode: 'server',
     serverFilterLoader: async (params) => {
-      // params: { filters, sort, page, pageSize }
+      // params: { page, pageSize, sort, filters, search }
       const response = await fetch('/api/data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -209,14 +218,19 @@ const table = new Table('#myTable', {
 The `serverFilterLoader` receives:
 ```javascript
 {
-  filters: {
+  page: 1,
+  pageSize: 10,
+  sort: { column: 'name', direction: 'asc' },   // {} when the table is not sorted
+  filters: {                                     // {} when there are no filters
     columnName: { type: 'value'|'condition', ... }
   },
-  sort: { column: 'name', direction: 'asc' },
-  page: 1,
-  pageSize: 10
+  search: ''                                     // global search term
 }
 ```
+
+It returns one page: `{ data: [...rows of this page], totalRows: number }`, where `totalRows` counts all rows that match. The server pages the rows, also when `pagination.mode` is left at `'client'`.
+
+When `serverFilterLoader` is the only loader, it also loads the table when no filter is active (the first load, and after the filters are cleared). With a `pagination.serverDataLoader` as well, that one is used while no filter is active.
 
 ## Event Handling
 

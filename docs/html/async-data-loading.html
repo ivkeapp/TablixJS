@@ -51,6 +51,15 @@ const <span class="hljs-keyword">table</span> = new <span class="hljs-comment">T
 <li>Network errors for URL-based loading</li>
 <li>Any errors from custom async functions</li>
 </ul>
+<h3 id="-table-ready-"><code>table.ready</code></h3>
+<p>A Promise that resolves with the table when its first load and render are done (the rows of the <code>data</code> option, or the first server request in server mode). It is rejected when that first load fails.</p>
+<pre><code class="lang-javascript"><span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Table</span>(<span class="hljs-string">&#x27;#myTable&#x27;</span>, { columns, <span class="hljs-attr">data</span>: users });
+<span class="hljs-keyword">await</span> table.<span class="hljs-property">ready</span>;
+<span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(table.<span class="hljs-title function_">getData</span>().<span class="hljs-property">length</span>);
+
+<span class="hljs-comment">// Then load from a URL</span>
+<span class="hljs-keyword">await</span> table.<span class="hljs-title function_">loadData</span>(<span class="hljs-string">&#x27;/api/users&#x27;</span>);
+</code></pre>
 <h2 id="data-source-types">Data Source Types</h2>
 <h3 id="1-array-data-synchronous-">1. Array Data (Synchronous)</h3>
 <p>Load data directly from an array - the original behavior, fully preserved.</p>

@@ -1,3 +1,5 @@
+import { isInteractiveTarget } from './utils.js';
+
 export default class SelectionManager {
   constructor(table, options = {}) {
     this.table = table;
@@ -26,8 +28,9 @@ export default class SelectionManager {
       dragThreshold: 3 // Minimum pixels to move before considering it a drag
     };
     
-    // Track event listeners for proper cleanup
+    // DOM listeners added by this manager, removed in destroy()
     this.eventListeners = [];
+    this.dragListenersSetup = false;
     
     this.init();
   }
@@ -53,10 +56,8 @@ export default class SelectionManager {
       this.handleRowClick(event);
     });
     
-    // Listen for drag selection events (only in multi mode and when NOT using virtual scrolling)
-    if (this.options.mode === 'multi' && !this.table.virtualScrollManager) {
-      this.setupDragSelection();
-    }
+    // Drag selection: set up once; it only acts in multi mode without virtual scrolling
+    this.setupDragSelection();
     
     // Clear selection when data changes
     this.table.eventManager.on('beforeLoad', () => {
@@ -91,26 +92,25 @@ export default class SelectionManager {
     }
 
     const { rowData, originalEvent } = event;
-    const rowId = this.getRowId(rowData);
 
-    // Prevent default and stop propagation to avoid duplicate events
-    if (originalEvent) {
-      originalEvent.preventDefault();
-      originalEvent.stopPropagation();
+    // Links, buttons and form fields in a cell keep working and do not select the row
+    if (originalEvent && isInteractiveTarget(originalEvent.target)) {
+      return;
     }
 
-    // Fire beforeSelect event
-    const beforeSelectEvent = {
+    const rowId = this.getRowId(rowData);
+
+    // Fire beforeSelect event: a listener can cancel the selection
+    const allowed = this._fireBeforeSelect({
       rowData,
       rowId,
       currentSelection: Array.from(this.selectedRows),
       isCtrlClick: originalEvent && (originalEvent.ctrlKey || originalEvent.metaKey),
       isShiftClick: originalEvent && originalEvent.shiftKey,
       isDragSelection: false
-    };
-    
-    if (this.table && this.table.eventManager) {
-      this.table.eventManager.trigger('beforeSelect', beforeSelectEvent);
+    });
+    if (!allowed) {
+      return;
     }
 
     if (this.options.mode === 'single') {
@@ -220,16 +220,22 @@ export default class SelectionManager {
    */
   setupDragSelection() {
     const tableElement = this.table.container;
-    if (!tableElement) return;
+    if (!tableElement || this.dragListenersSetup) return;
+    this.dragListenersSetup = true;
 
     let startX, startY;
 
     // Mouse down on table body
-    tableElement.addEventListener('mousedown', (e) => {
+    this._listen(tableElement, 'mousedown', (e) => {
       if (!this.table || !this.options.enabled || this.options.mode !== 'multi') return;
+      // Virtual scrolling has its own drag selection
+      if (this._isVirtualScrolling()) return;
       
       const row = e.target.closest('.tablix-row');
       if (!row || row.classList.contains('tablix-empty-row')) return;
+
+      // Pressing on a link, button or form field must not start a drag (or block focus)
+      if (isInteractiveTarget(e.target, row)) return;
 
       const globalRowIndex = parseInt(row.dataset.rowIndex, 10);
       if (isNaN(globalRowIndex)) return;
@@ -258,7 +264,7 @@ export default class SelectionManager {
     });
 
     // Mouse move - handle drag selection
-    tableElement.addEventListener('mousemove', (e) => {
+    this._listen(tableElement, 'mousemove', (e) => {
       if (!this.table || !this.dragSelection.isActive) return;
 
       const deltaX = Math.abs(e.clientX - startX);
@@ -268,7 +274,9 @@ export default class SelectionManager {
       if (!this.dragSelection.isDragging && 
           (deltaX > this.dragSelection.dragThreshold || deltaY > this.dragSelection.dragThreshold)) {
         this.dragSelection.isDragging = true;
-        this.startDragSelection();
+        if (!this.startDragSelection()) {
+          return;
+        }
       }
 
       if (this.dragSelection.isDragging) {
@@ -277,19 +285,19 @@ export default class SelectionManager {
     });
 
     // Mouse up - complete drag selection
-    tableElement.addEventListener('mouseup', (e) => {
+    this._listen(tableElement, 'mouseup', (e) => {
       if (!this.table || !this.dragSelection.isActive) return;
       this.completeDragSelection();
     });
 
     // Mouse leave - cancel drag selection
-    tableElement.addEventListener('mouseleave', (e) => {
+    this._listen(tableElement, 'mouseleave', (e) => {
       if (!this.table || !this.dragSelection.isActive) return;
       this.cancelDragSelection();
     });
 
     // Prevent text selection during drag
-    tableElement.addEventListener('selectstart', (e) => {
+    this._listen(tableElement, 'selectstart', (e) => {
       if (this.dragSelection.isDragging) {
         e.preventDefault();
       }
@@ -298,35 +306,60 @@ export default class SelectionManager {
 
   /**
    * Start drag selection
+   * @returns {boolean} false when the drag does not start (a beforeSelect listener cancelled it)
    */
   startDragSelection() {
     if (!this.table || !this.table.container) {
       console.warn('SelectionManager: Cannot start drag selection - table not available');
-      return;
-    }
-    
-    // Add drag selection class to table for styling
-    const tableWrapper = this.table.container.querySelector('.tablix-wrapper');
-    if (tableWrapper) {
-      tableWrapper.classList.add('tablix-drag-selecting');
+      this.resetDragSelection();
+      return false;
     }
 
-    // Fire beforeSelect event for drag start
+    // Fire beforeSelect event for drag start: a listener can cancel the drag
     const fullData = this.getFullData();
     if (this.dragSelection.startRowIndex < fullData.length) {
-      const startRowData = fullData[this.dragSelection.startRowIndex];
-      const beforeSelectEvent = {
-        rowData: startRowData,
+      const allowed = this._fireBeforeSelect({
+        rowData: fullData[this.dragSelection.startRowIndex],
         rowId: this.dragSelection.startRowId,
         currentSelection: Array.from(this.selectedRows),
         isCtrlClick: false,
         isShiftClick: false,
         isDragSelection: true,
         dragStart: true
-      };
-      
-      this.table.eventManager.trigger('beforeSelect', beforeSelectEvent);
+      });
+      if (!allowed) {
+        this.resetDragSelection();
+        return false;
+      }
     }
+
+    // Add drag selection class to table for styling
+    const tableWrapper = this.table.container.querySelector('.tablix-wrapper');
+    if (tableWrapper) {
+      tableWrapper.classList.add('tablix-drag-selecting');
+    }
+    return true;
+  }
+
+  /**
+   * Fire beforeSelect. A listener cancels the selection with event.preventDefault(),
+   * or by throwing an error (the older way, which also logs the error).
+   * @param {Object} payload - Event data
+   * @returns {boolean} true when the selection may go ahead
+   * @private
+   */
+  _fireBeforeSelect(payload) {
+    if (!this.table || !this.table.eventManager) {
+      return true;
+    }
+    const event = Object.assign(payload, {
+      defaultPrevented: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      }
+    });
+    const completed = this.table.eventManager.trigger('beforeSelect', event);
+    return completed !== false && !event.defaultPrevented;
   }
 
   /**
@@ -441,6 +474,43 @@ export default class SelectionManager {
   }
 
   /**
+   * Add a DOM listener and remember it for destroy()
+   * @private
+   */
+  _listen(element, type, handler) {
+    element.addEventListener(type, handler);
+    this.eventListeners.push({ element, type, handler });
+  }
+
+  /**
+   * Check whether rows are rendered by virtual scrolling (it handles its own clicks and drags)
+   * @private
+   */
+  _isVirtualScrolling() {
+    return !!(this.table && this.table._isVirtualScrolling());
+  }
+
+  /**
+   * Show the selection state on the table wrapper (the CSS uses these attributes)
+   */
+  updateWrapperAttributes() {
+    const wrapper = this.table && this.table.container
+      ? this.table.container.querySelector('.tablix-wrapper')
+      : null;
+    if (!wrapper) return;
+
+    if (this.options.enabled) {
+      wrapper.removeAttribute('data-selection-disabled');
+      wrapper.setAttribute('data-selection-enabled', '');
+      wrapper.setAttribute('data-selection-mode', this.options.mode);
+    } else {
+      wrapper.removeAttribute('data-selection-enabled');
+      wrapper.removeAttribute('data-selection-mode');
+      wrapper.setAttribute('data-selection-disabled', '');
+    }
+  }
+
+  /**
    * Get stable row ID from row data
    * @param {Object} rowData - Row data object
    * @returns {String} Stable row identifier
@@ -481,7 +551,7 @@ export default class SelectionManager {
     }
     
     // If using virtual scrolling, return full dataset
-    if (this.table.virtualScrollManager) {
+    if (this._isVirtualScrolling()) {
       return this.table.dataManager.getData();
     }
     // Otherwise use pagination if available
@@ -751,6 +821,9 @@ export default class SelectionManager {
     if (!this.eventListenersSetup) {
       this.setupEventListeners();
     }
+    // Rows already on screen become selectable without a re-render
+    this.updateWrapperAttributes();
+    this.updateUI();
   }
 
   /**
@@ -759,7 +832,9 @@ export default class SelectionManager {
   disable() {
     // Clear while still enabled: clearSelection() does nothing once selection is disabled
     this.clearSelection();
+    this.resetDragSelection();
     this.options.enabled = false;
+    this.updateWrapperAttributes();
   }
 
   /**
@@ -785,12 +860,9 @@ export default class SelectionManager {
       this.updateUI();
     }
 
-    // Setup or remove drag selection based on mode change
-    if (oldMode !== mode && this.options.enabled) {
-      if (mode === 'multi') {
-        this.setupDragSelection();
-      }
-      // Note: We don't need to explicitly remove drag listeners as they check mode internally
+    // Drag listeners are set up once and check the mode on every mouse press
+    if (oldMode !== mode) {
+      this.updateWrapperAttributes();
     }
   }
 
@@ -799,6 +871,13 @@ export default class SelectionManager {
    */
   destroy() {
     this.clearSelection();
+
+    // The container belongs to the page and outlives the table: take our listeners off it
+    this.eventListeners.forEach(({ element, type, handler }) => {
+      element.removeEventListener(type, handler);
+    });
+    this.eventListeners = [];
+    this.dragListenersSetup = false;
     
     // Clear references to prevent memory leaks and null reference errors
     this.table = null;

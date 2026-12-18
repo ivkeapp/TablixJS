@@ -54,6 +54,19 @@ Loads data from various sources into the table.
 - Network errors for URL-based loading
 - Any errors from custom async functions
 
+### `table.ready`
+
+A Promise that resolves with the table when its first load and render are done (the rows of the `data` option, or the first server request in server mode). It is rejected when that first load fails.
+
+```javascript
+const table = new Table('#myTable', { columns, data: users });
+await table.ready;
+console.log(table.getData().length);
+
+// Then load from a URL
+await table.loadData('/api/users');
+```
+
 ## Data Source Types
 
 ### 1. Array Data (Synchronous)

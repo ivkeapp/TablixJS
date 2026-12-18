@@ -53,13 +53,10 @@ export default class SortingManager {
       this.table.stateManager.resetPage();
     }
 
-    if (this.options.mode === 'server') {
-      // Server mode - update will be triggered by refreshTable via unified loader
-      await this.table.refreshTable();
-    } else {
-      // Client mode - apply sorting locally
-      this._applySorting();
-      await this.table.refreshTable();
+    // Client mode rebuilds the rows (filters, search, then this sort); server mode sends one request
+    await this.table._applyDataState();
+    if (this.table._destroyed) {
+      return;
     }
 
     // Update UI
@@ -114,29 +111,29 @@ export default class SortingManager {
   }
 
   /**
-   * Apply current sort to filtered data
+   * Sort rows by the current sort, in place, and return them.
+   * With no sort the rows keep the order they came in (the original order).
+   * @param {Array} rows - Rows to sort (DataManager passes its own copy)
+   * @returns {Array} The same array, sorted
+   */
+  sortRows(rows) {
+    if (!this.currentSort) return rows;
+
+    const { column: columnName, direction } = this.currentSort;
+    // Support both 'name' and 'key' properties for column identification
+    const columns = this.table.options.columns || [];
+    const column = columns.find(col => (col.name === columnName) || (col.key === columnName));
+    const factor = direction === 'desc' ? -1 : 1;
+
+    return rows.sort((a, b) => factor * this._compareValues(a[columnName], b[columnName], column));
+  }
+
+  /**
+   * Apply current sort to the shown rows
+   * @deprecated The table sorts through DataManager.recompute()
    */
   _applySorting() {
-    if (!this.currentSort) return;
-    
-    const columns = this.table.options.columns || [];
-    
-    this.table.dataManager.filteredData.sort((a, b) => {
-      // Support both 'name' and 'key' properties for column identification
-      const column = columns.find(col => (col.name === this.currentSort.column) || (col.key === this.currentSort.column));
-      const comparison = this._compareValues(
-        a[this.currentSort.column], 
-        b[this.currentSort.column], 
-        column
-      );
-      
-      return this.currentSort.direction === 'desc' ? -comparison : comparison;
-    });
-
-    // Reset pagination to first page after sorting
-    if (this.table.paginationManager) {
-      this.table.paginationManager.resetToFirstPage();
-    }
+    this.sortRows(this.table.dataManager.filteredData);
   }
 
   /**
@@ -249,31 +246,23 @@ export default class SortingManager {
 
   /**
    * Clear all sorting
-   */  async clearSorting() {
+   */
+  async clearSorting() {
     this.currentSort = null;
 
-    if (this.options.mode === 'server') {
-      // Reload data without sorting
-      if (this.options.serverSortLoader) {
-        try {
-          const result = await this.options.serverSortLoader({
-            sort: null,
-            filters: this.table.dataManager.currentFilters,
-            page: this.table.paginationManager ? this.table.paginationManager.currentPage : 1,
-            pageSize: this.table.paginationManager ? this.table.paginationManager.pageSize : 10
-          });
-          
-          this.table.dataManager.setServerData(result.data, result.totalRows);
-        } catch (error) {
-          console.error('Failed to clear server sorting:', error);
-        }
-      }
+    // Server requests read the sort from the state manager: clear it there too
+    if (this.table.stateManager) {
+      this.table.stateManager.updateSort(null);
+      this.table.stateManager.resetPage();
     }
 
-    // Update UI and refresh table
+    // Client mode restores the original order; server mode sends one request without sort
+    await this.table._applyDataState();
+    if (this.table._destroyed) {
+      return;
+    }
+
     this.table.renderer.updateSortIndicators(null);
-    await this.table.refreshTable();
-    
     this.table.eventManager.trigger('afterSort', { currentSort: null });
   }
 

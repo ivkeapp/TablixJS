@@ -376,7 +376,7 @@ $('#advancedTable').tablixJS({
           logEvent('afterLoad', `Loaded ${data.data.length} records`);
         })
         .on('tablixjs:selectionChanged', function(event, selectionData) {
-          logEvent('selectionChanged', `Selected: ${selectionData.selectedIds.length} rows`);
+          logEvent('selectionChanged', `Selected: ${selectionData.selectedRows.length} rows`);
           updateSelectionInfo(selectionData.selectedData);
         })
         .on('tablixjs:afterFilter', function(event, filterData) {
@@ -385,8 +385,8 @@ $('#advancedTable').tablixJS({
         .on('tablixjs:afterSort', function(event, sortData) {
           logEvent('afterSort', `Sorted by: ${JSON.stringify(sortData)}`);
         })
-        .on('tablixjs:afterPageChange', function(event, pageInfo) {
-          logEvent('afterPageChange', `Page: ${pageInfo.currentPage}/${pageInfo.totalPages}`);
+        .on('tablixjs:afterPageChange', function(event, pageChange, table) {
+          logEvent('afterPageChange', `Page: ${pageChange.newPage}/${table.getPaginationInfo().totalPages}`);
         })
         .on('tablixjs:afterSearch', function(event, searchData) {
           logEvent('afterSearch', `Search: "${searchData.searchTerm}"`);

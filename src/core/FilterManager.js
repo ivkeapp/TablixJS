@@ -25,16 +25,17 @@ export default class FilterManager {
     this.columnFilters = new Map(); // { columnName: { type, config, isActive } }
     
     // Supported filter operators
+    // labelKey is the translation key shown in the filter UI; label is the fallback text
     this.operators = {
-      'none': { label: 'None', apply: () => true },
-      'isEmpty': { label: 'Is empty', apply: (value) => value === null || value === undefined || value === '' },
-      'isNotEmpty': { label: 'Is not empty', apply: (value) => value !== null && value !== undefined && value !== '' },
-      'equals': { label: 'Is equal to', apply: (value, filterValue) => String(value).toLowerCase() === String(filterValue).toLowerCase() },
-      'notEquals': { label: 'Is not equal to', apply: (value, filterValue) => String(value).toLowerCase() !== String(filterValue).toLowerCase() },
-      'beginsWith': { label: 'Begins with', apply: (value, filterValue) => String(value).toLowerCase().startsWith(String(filterValue).toLowerCase()) },
-      'endsWith': { label: 'Ends with', apply: (value, filterValue) => String(value).toLowerCase().endsWith(String(filterValue).toLowerCase()) },
-      'contains': { label: 'Contains', apply: (value, filterValue) => String(value).toLowerCase().includes(String(filterValue).toLowerCase()) },
-      'notContains': { label: 'Does not contain', apply: (value, filterValue) => !String(value).toLowerCase().includes(String(filterValue).toLowerCase()) }
+      'none': { label: 'None', labelKey: 'filter.none', apply: () => true },
+      'isEmpty': { label: 'Is empty', labelKey: 'filter.isEmpty', apply: (value) => value === null || value === undefined || value === '' },
+      'isNotEmpty': { label: 'Is not empty', labelKey: 'filter.isNotEmpty', apply: (value) => value !== null && value !== undefined && value !== '' },
+      'equals': { label: 'Is equal to', labelKey: 'filter.equals', apply: (value, filterValue) => String(value).toLowerCase() === String(filterValue).toLowerCase() },
+      'notEquals': { label: 'Is not equal to', labelKey: 'filter.notEquals', apply: (value, filterValue) => String(value).toLowerCase() !== String(filterValue).toLowerCase() },
+      'beginsWith': { label: 'Begins with', labelKey: 'filter.startsWith', apply: (value, filterValue) => String(value).toLowerCase().startsWith(String(filterValue).toLowerCase()) },
+      'endsWith': { label: 'Ends with', labelKey: 'filter.endsWith', apply: (value, filterValue) => String(value).toLowerCase().endsWith(String(filterValue).toLowerCase()) },
+      'contains': { label: 'Contains', labelKey: 'filter.contains', apply: (value, filterValue) => String(value).toLowerCase().includes(String(filterValue).toLowerCase()) },
+      'notContains': { label: 'Does not contain', labelKey: 'filter.notContains', apply: (value, filterValue) => !String(value).toLowerCase().includes(String(filterValue).toLowerCase()) }
     };
 
     // Debounce timer for input filtering
@@ -78,13 +79,10 @@ export default class FilterManager {
       this.table.stateManager.resetPage();
     }
 
-    if (this.options.mode === 'server') {
-      // Server mode - update will be triggered by refreshTable via unified loader
-      await this.table.refreshTable();
-    } else {
-      // Client mode - apply filter locally
-      this._filterClient();
-      await this.table.refreshTable();
+    // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+    await this.table._applyDataState();
+    if (this.table._destroyed) {
+      return;
     }
 
     // Update UI indicators
@@ -121,11 +119,10 @@ export default class FilterManager {
       this.table.stateManager.resetPage();
     }
 
-    if (this.options.mode === 'server') {
-      await this.table.refreshTable();
-    } else {
-      this._filterClient();
-      await this.table.refreshTable();
+    // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+    await this.table._applyDataState();
+    if (this.table._destroyed) {
+      return;
     }
 
     this.updateFilterIndicators();
@@ -159,11 +156,10 @@ export default class FilterManager {
       this.table.stateManager.resetPage();
     }
 
-    if (this.options.mode === 'server') {
-      await this.table.refreshTable();
-    } else {
-      this._filterClient();
-      await this.table.refreshTable();
+    // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+    await this.table._applyDataState();
+    if (this.table._destroyed) {
+      return;
     }
 
     this.updateFilterIndicators();
@@ -291,28 +287,30 @@ export default class FilterManager {
   }
 
   /**
+   * Keep the rows that pass every active column filter
+   * @param {Array} rows - Rows to filter (not changed)
+   * @returns {Array} The same array when no filter is active, otherwise a new one
+   */
+  filterRows(rows) {
+    const activeFilters = Object.entries(this.getActiveFilters());
+    if (activeFilters.length === 0) {
+      return rows;
+    }
+
+    return rows.filter(row => {
+      return activeFilters.every(([columnName, filterConfig]) => {
+        return this._testRowAgainstFilter(row, columnName, filterConfig);
+      });
+    });
+  }
+
+  /**
    * Client-side filtering
+   * @deprecated The table filters through DataManager.recompute()
    * @private
    */
   _filterClient() {
-    const originalData = this.table.dataManager.originalData;
-    const activeFilters = this.getActiveFilters();
-    
-    let filteredData;
-    if (Object.keys(activeFilters).length === 0) {
-      // No filters, show all data
-      filteredData = [...originalData];
-    } else {
-      // Apply all active filters
-      filteredData = originalData.filter(row => {
-        return Object.entries(activeFilters).every(([columnName, filterConfig]) => {
-          return this._testRowAgainstFilter(row, columnName, filterConfig);
-        });
-      });
-    }
-
-    // Update DataManager with filtered data
-    this.table.dataManager.setFilteredData(filteredData);
+    this.table.dataManager.recompute();
   }
 
   /**

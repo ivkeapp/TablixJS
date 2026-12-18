@@ -63,6 +63,14 @@
   color: var(--tablix-text-color, #666);
 }
 
+/* Columns with a width/maxWidth: wrap long content (including unbreakable
+   strings in rendered HTML) inside the configured width instead of stretching the column */
+.tablix-th.tablix-col-sized,
+.tablix-td.tablix-col-sized {
+  word-break: break-word; /* fallback for browsers without overflow-wrap: anywhere */
+  overflow-wrap: anywhere;
+}
+
 /* Row states */
 .tablix-row:nth-child(even) {
   background-color: var(--tablix-row-even-bg, #fafafa);

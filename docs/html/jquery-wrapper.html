@@ -6,16 +6,16 @@
 </code></pre>
 <h3 id="via-cdn">Via CDN</h3>
 <pre><code class="lang-html"><span class="hljs-comment">&lt;!-- Include jQuery first --&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"https://code.jquery.com/jquery-3.6.0.min.js"</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">&quot;https://code.jquery.com/jquery-3.6.0.min.js&quot;</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
 
 <span class="hljs-comment">&lt;!-- Include TablixJS and jQuery wrapper --&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"https://unpkg.com/tablixjs@latest/dist/tablix.jquery.min.js"</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">&quot;https://unpkg.com/tablixjs@latest/dist/tablix.jquery.min.js&quot;</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
 
 <span class="hljs-comment">&lt;!-- Include TablixJS CSS --&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">link</span> <span class="hljs-attr">rel</span>=<span class="hljs-string">"stylesheet"</span> <span class="hljs-attr">href</span>=<span class="hljs-string">"https://unpkg.com/tablixjs@latest/dist/tablix.css"</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">link</span> <span class="hljs-attr">rel</span>=<span class="hljs-string">&quot;stylesheet&quot;</span> <span class="hljs-attr">href</span>=<span class="hljs-string">&quot;https://unpkg.com/tablixjs@latest/dist/tablixjs.css&quot;</span>&gt;</span>
 </code></pre>
 <h3 id="manual-download">Manual Download</h3>
-<p>Download the <code>tablix.jquery.js</code> and <code>tablix.css</code> files from the <a href="https://github.com/ivkeapp/TablixJS/releases">releases page</a> and include them in your project.</p>
+<p>Download the <code>tablix.jquery.js</code> and <code>tablixjs.css</code> files from the <a href="https://github.com/ivkeapp/TablixJS/releases">releases page</a> and include them in your project.</p>
 <h2 id="basic-usage">Basic Usage</h2>
 <h3 id="initialization">Initialization</h3>
 <p>Initialize a TablixJS table using jQuery:</p>
@@ -34,17 +34,27 @@
 });
 </code></pre>
 <h3 id="alternative-initialization-syntax">Alternative Initialization Syntax</h3>
-<p>You can also use a nested options structure:</p>
-<pre><code class="lang-javascript">$(<span class="hljs-string">'#myTable'</span>).tablixJS({
-<span class="hljs-symbol">  data:</span> myData,
-<span class="hljs-symbol">  columns:</span> myColumns,
-<span class="hljs-symbol">  options:</span> {
-<span class="hljs-symbol">    pagination:</span> { <span class="hljs-string">pageSize:</span> <span class="hljs-number">20</span> },
-<span class="hljs-symbol">    sorting:</span> { <span class="hljs-string">enabled:</span> <span class="hljs-literal">true</span> },
-<span class="hljs-symbol">    filtering:</span> { <span class="hljs-string">enabled:</span> <span class="hljs-literal">true</span> },
-<span class="hljs-symbol">    selection:</span> { <span class="hljs-string">enabled:</span> <span class="hljs-literal">true</span>, <span class="hljs-string">mode:</span> <span class="hljs-string">'multi'</span> }
+<p>The older nested form is still accepted: the keys inside <code>options</code> are merged over the top-level keys.</p>
+<pre><code class="lang-javascript">$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>({
+  <span class="hljs-attr">data</span>: myData,
+  <span class="hljs-attr">columns</span>: myColumns,
+  <span class="hljs-attr">options</span>: {
+    <span class="hljs-attr">pagination</span>: { <span class="hljs-attr">pageSize</span>: <span class="hljs-number">20</span> },
+    <span class="hljs-attr">sorting</span>: { <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span> },
+    <span class="hljs-attr">filtering</span>: { <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span> },
+    <span class="hljs-attr">selection</span>: { <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span>, <span class="hljs-attr">mode</span>: <span class="hljs-string">&#x27;multi&#x27;</span> }
   }
 });
+</code></pre>
+<h3 id="default-options">Default Options</h3>
+<p>Options set on <code>$.fn.tablixJS.defaults</code> are used by every table the plugin creates. The options you pass are merged over them, nested objects included:</p>
+<pre><code class="lang-javascript">$.fn.<span class="hljs-property">tablixJS</span>.<span class="hljs-property">defaults</span> = {
+  <span class="hljs-attr">pagination</span>: { <span class="hljs-attr">pageSize</span>: <span class="hljs-number">25</span> },
+  <span class="hljs-attr">controls</span>: { <span class="hljs-attr">position</span>: <span class="hljs-string">&#x27;both&#x27;</span> }
+};
+
+<span class="hljs-comment">// pageSize 25, controls on both sides, plus sorting</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>({ <span class="hljs-attr">data</span>: myData, <span class="hljs-attr">columns</span>: myColumns, <span class="hljs-attr">sorting</span>: { <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span> } });
 </code></pre>
 <h2 id="configuration-options">Configuration Options</h2>
 <p>The wrapper accepts all the same options as the core TablixJS library. Here are some common configurations:</p>
@@ -102,22 +112,38 @@
 });
 </code></pre>
 <h2 id="method-calls">Method Calls</h2>
-<p>Once initialized, you can call methods on the TablixJS instance:</p>
+<p>Once initialized, you can call any public TablixJS method by name. There are two kinds of calls:</p>
+<ul>
+<li><strong>Methods that return a value</strong> (<code>getData</code>, <code>getOriginalData</code>, <code>getSelectedData</code>, <code>getSelectedIds</code>, <code>getSelectionCount</code>, <code>isRowSelected</code>, <code>selectAllRows</code>, <code>getPaginationInfo</code>, <code>getSearchTerm</code>, <code>getSearchInfo</code>, <code>getActiveFilters</code>, <code>getColumnFilter</code>, <code>getSortState</code>, <code>getOptions</code>, <code>getCurrentLanguage</code>, <code>getAvailableLanguages</code>, <code>hasLanguage</code>, <code>t</code>, <code>formatDate</code>, <code>formatNumber</code>) run on the <strong>first</strong> element of the set and return its value.</li>
+<li><strong>All other methods</strong> run on <strong>every</strong> element of the set and return the jQuery set, so calls can be chained. When such a method fails (for example a server request in <code>loadData</code>), the error is written to the console.</li>
+</ul>
+<pre><code class="lang-javascript"><span class="hljs-comment">// Runs on both tables, then chains</span>
+$(<span class="hljs-string">&#x27;#table1, #table2&#x27;</span>)
+  .<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;clearAllFilters&#x27;</span>)
+  .<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;goToPage&#x27;</span>, <span class="hljs-number">1</span>);
+
+<span class="hljs-comment">// Returns the value from #table1</span>
+<span class="hljs-keyword">var</span> info = $(<span class="hljs-string">&#x27;#table1, #table2&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;getPaginationInfo&#x27;</span>);
+</code></pre>
+<p>To wait for an asynchronous method, call it on the instance, which returns its Promise:</p>
+<pre><code class="lang-javascript"><span class="hljs-keyword">var</span> table = $(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;getInstance&#x27;</span>);
+<span class="hljs-keyword">await</span> table.<span class="hljs-title function_">loadData</span>(newData);
+</code></pre>
 <h3 id="data-management">Data Management</h3>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Reload table with new data</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'loadData'</span>, newDataArray);
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;loadData&#x27;</span>, newDataArray);
 
-<span class="hljs-comment">// Alternative reload method</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'reload'</span>, newDataArray);
+<span class="hljs-comment">// Alternative reload method (alias of loadData)</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;reload&#x27;</span>, newDataArray);
 
-<span class="hljs-comment">// Refresh table with current data</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'refresh'</span>);
+<span class="hljs-comment">// Refresh table with current data (alias of refreshTable)</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;refresh&#x27;</span>);
 
 <span class="hljs-comment">// Get current data</span>
-<span class="hljs-keyword">var</span> currentData = $(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'getData'</span>);
+<span class="hljs-keyword">var</span> currentData = $(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;getData&#x27;</span>);
 
 <span class="hljs-comment">// Get original unfiltered data</span>
-<span class="hljs-keyword">var</span> originalData = $(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'getOriginalData'</span>);
+<span class="hljs-keyword">var</span> originalData = $(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;getOriginalData&#x27;</span>);
 </code></pre>
 <h3 id="selection-methods">Selection Methods</h3>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Get selected row data</span>
@@ -139,20 +165,23 @@ $(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string
 <span class="hljs-keyword">var</span> selectedCount = $(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'selectAllRows'</span>);
 </code></pre>
 <h3 id="filtering-methods">Filtering Methods</h3>
-<pre><code class="lang-javascript"><span class="hljs-comment">// Apply simple filter</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'filter'</span>, { name: <span class="hljs-string">'John'</span> });
+<pre><code class="lang-javascript"><span class="hljs-comment">// Apply simple filter (exact match per column)</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;filter&#x27;</span>, { <span class="hljs-attr">name</span>: <span class="hljs-string">&#x27;John&#x27;</span> });
 
 <span class="hljs-comment">// Apply advanced column filter</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'applyFilter'</span>, <span class="hljs-string">'status'</span>, {
-  <span class="hljs-keyword">type</span>: <span class="hljs-string">'value'</span>,
-  values: [<span class="hljs-string">'Active'</span>, <span class="hljs-string">'Pending'</span>]
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;applyFilter&#x27;</span>, <span class="hljs-string">&#x27;status&#x27;</span>, {
+  <span class="hljs-attr">type</span>: <span class="hljs-string">&#x27;value&#x27;</span>,
+  <span class="hljs-attr">values</span>: [<span class="hljs-string">&#x27;Active&#x27;</span>, <span class="hljs-string">&#x27;Pending&#x27;</span>]
 });
 
 <span class="hljs-comment">// Clear specific column filter</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'clearFilter'</span>, <span class="hljs-string">'status'</span>);
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;clearFilter&#x27;</span>, <span class="hljs-string">&#x27;status&#x27;</span>);
 
-<span class="hljs-comment">// Clear all filters</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'clearAllFilters'</span>);
+<span class="hljs-comment">// Clear all column filters (from applyFilter and the filter menus)</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;clearAllFilters&#x27;</span>);
+
+<span class="hljs-comment">// Clear the simple filters and the column filters (the search term stays)</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;clearFilters&#x27;</span>);
 </code></pre>
 <h3 id="sorting-methods">Sorting Methods</h3>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Sort by column</span>
@@ -207,86 +236,153 @@ $(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string
 var <span class="hljs-keyword">options</span> = <span class="hljs-symbol">$</span>(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'getOptions'</span>);
 </code></pre>
 <h3 id="event-handling">Event Handling</h3>
-<pre><code class="lang-javascript"><span class="hljs-comment">// Add event listener</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'on'</span>, <span class="hljs-string">'afterLoad'</span>, <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">data</span>) </span>{
-  <span class="hljs-built_in">console</span>.log(<span class="hljs-string">'Data loaded:'</span>, data);
+<pre><code class="lang-javascript"><span class="hljs-comment">// Add event listener on the table itself (see also jQuery Events below)</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;on&#x27;</span>, <span class="hljs-string">&#x27;afterLoad&#x27;</span>, <span class="hljs-keyword">function</span>(<span class="hljs-params">data</span>) {
+  <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Data loaded:&#x27;</span>, data);
 });
 
 <span class="hljs-comment">// Remove event listener</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'off'</span>, <span class="hljs-string">'afterLoad'</span>, handlerFunction);
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;off&#x27;</span>, <span class="hljs-string">&#x27;afterLoad&#x27;</span>, handlerFunction);
 
 <span class="hljs-comment">// Trigger custom event</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'trigger'</span>, <span class="hljs-string">'customEvent'</span>, customData);
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;trigger&#x27;</span>, <span class="hljs-string">&#x27;customEvent&#x27;</span>, customData);
 </code></pre>
 <h3 id="instance-management">Instance Management</h3>
-<pre><code class="lang-javascript"><span class="hljs-comment">// Get the underlying TablixJS instance</span>
-<span class="hljs-keyword">var</span> tablixInstance = $(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'getInstance'</span>);
+<pre><code class="lang-javascript"><span class="hljs-comment">// Get the underlying TablixJS instance (null when the element has no table)</span>
+<span class="hljs-keyword">var</span> tablixInstance = $(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;getInstance&#x27;</span>);
 
-<span class="hljs-comment">// Destroy the table</span>
-$(<span class="hljs-string">'#myTable'</span>).tablixJS(<span class="hljs-string">'destroy'</span>);
+<span class="hljs-comment">// Wait for the first load and render</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;ready&#x27;</span>).<span class="hljs-title function_">then</span>(<span class="hljs-keyword">function</span>(<span class="hljs-params">table</span>) {
+  <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Rows:&#x27;</span>, table.<span class="hljs-title function_">getData</span>().<span class="hljs-property">length</span>);
+});
+
+<span class="hljs-comment">// Destroy the table (every element of the set)</span>
+$(<span class="hljs-string">&#x27;#myTable&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;destroy&#x27;</span>);
 </code></pre>
+<p><code>&#39;ready&#39;</code> returns the Promise of the first element&#39;s table. It is rejected when the first load fails, and also when the element has no table.</p>
 <h2 id="jquery-events">jQuery Events</h2>
-<p>The wrapper automatically forwards TablixJS events as jQuery events with the <code>tablixjs:</code> prefix:</p>
-<pre><code class="lang-javascript">$(<span class="hljs-string">'#myTable'</span>)
-  .on(<span class="hljs-string">'tablixjs:afterLoad'</span>, <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">event, data, instance</span>) </span>{
-    <span class="hljs-built_in">console</span>.log(<span class="hljs-string">'Table loaded with data:'</span>, data);
+<p>The wrapper forwards TablixJS events as jQuery events with the <code>tablixjs:</code> prefix. Every handler gets <code>(event, payload, table)</code>: the jQuery event, the event data from TablixJS, and the table instance.</p>
+<pre><code class="lang-javascript">$(<span class="hljs-string">&#x27;#myTable&#x27;</span>)
+  .<span class="hljs-title function_">on</span>(<span class="hljs-string">&#x27;tablixjs:afterLoad&#x27;</span>, <span class="hljs-keyword">function</span>(<span class="hljs-params">event, payload, table</span>) {
+    <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Table loaded:&#x27;</span>, table.<span class="hljs-title function_">getData</span>().<span class="hljs-property">length</span>, <span class="hljs-string">&#x27;rows&#x27;</span>);
   })
-  .on(<span class="hljs-string">'tablixjs:selectionChanged'</span>, <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">event, selectionData, instance</span>) </span>{
-    <span class="hljs-built_in">console</span>.log(<span class="hljs-string">'Selection changed:'</span>, selectionData);
+  .<span class="hljs-title function_">on</span>(<span class="hljs-string">&#x27;tablixjs:selectionChanged&#x27;</span>, <span class="hljs-keyword">function</span>(<span class="hljs-params">event, selection, table</span>) {
+    <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Selected rows:&#x27;</span>, selection.<span class="hljs-property">selectedRows</span>.<span class="hljs-property">length</span>, selection.<span class="hljs-property">selectedData</span>);
   })
-  .on(<span class="hljs-string">'tablixjs:afterFilter'</span>, <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">event, filterData, instance</span>) </span>{
-    <span class="hljs-built_in">console</span>.log(<span class="hljs-string">'Table filtered:'</span>, filterData);
+  .<span class="hljs-title function_">on</span>(<span class="hljs-string">&#x27;tablixjs:afterFilter&#x27;</span>, <span class="hljs-keyword">function</span>(<span class="hljs-params">event, filterData, instance</span>) {
+    <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Table filtered:&#x27;</span>, filterData);
   })
-  .on(<span class="hljs-string">'tablixjs:afterSort'</span>, <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">event, sortData, instance</span>) </span>{
-    <span class="hljs-built_in">console</span>.log(<span class="hljs-string">'Table sorted:'</span>, sortData);
+  .<span class="hljs-title function_">on</span>(<span class="hljs-string">&#x27;tablixjs:afterSort&#x27;</span>, <span class="hljs-keyword">function</span>(<span class="hljs-params">event, sortData, instance</span>) {
+    <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Table sorted:&#x27;</span>, sortData);
   })
-  .on(<span class="hljs-string">'tablixjs:afterPageChange'</span>, <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">event, pageInfo, instance</span>) </span>{
-    <span class="hljs-built_in">console</span>.log(<span class="hljs-string">'Page changed:'</span>, pageInfo);
+  .<span class="hljs-title function_">on</span>(<span class="hljs-string">&#x27;tablixjs:afterPageChange&#x27;</span>, <span class="hljs-keyword">function</span>(<span class="hljs-params">event, pageInfo, instance</span>) {
+    <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Page changed:&#x27;</span>, pageInfo);
   });
 </code></pre>
+<p>Attach handlers before you create the table, or on a parent element, to catch the events of the first load: the plugin sends <code>tablixjs:beforeLoad</code> right after it creates the table, and <code>tablixjs:ready</code> once the first load and render are done.</p>
 <h3 id="available-jquery-events">Available jQuery Events</h3>
-<ul>
-<li><code>tablixjs:afterLoad</code> - Fired after data is loaded</li>
-<li><code>tablixjs:beforeLoad</code> - Fired before data loading starts</li>
-<li><code>tablixjs:loadError</code> - Fired when data loading fails</li>
-<li><code>tablixjs:afterFilter</code> - Fired after filtering is applied</li>
-<li><code>tablixjs:afterSort</code> - Fired after sorting is applied</li>
-<li><code>tablixjs:afterPageChange</code> - Fired after page navigation</li>
-<li><code>tablixjs:afterSearch</code> - Fired after search is performed</li>
-<li><code>tablixjs:selectionChanged</code> - Fired when row selection changes</li>
-<li><code>tablixjs:selectAll</code> - Fired when all rows are selected</li>
-<li><code>tablixjs:rowSelected</code> - Fired when a row is selected</li>
-<li><code>tablixjs:rowDeselected</code> - Fired when a row is deselected</li>
-</ul>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>tablixjs:ready</code></td>
+<td>The first load and render are done (handler gets <code>(event, table)</code>)</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforeLoad</code>, <code>tablixjs:afterLoad</code>, <code>tablixjs:loadError</code></td>
+<td>Data loading starts, ends, fails</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforeServerLoad</code>, <code>tablixjs:afterServerLoad</code>, <code>tablixjs:serverLoadError</code></td>
+<td>A server request starts, ends, fails</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforeRefresh</code>, <code>tablixjs:afterRefresh</code>, <code>tablixjs:afterRender</code></td>
+<td>The table is refreshed or rendered</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforeFilter</code>, <code>tablixjs:afterFilter</code></td>
+<td>A filter is applied or cleared</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforeSearch</code>, <code>tablixjs:afterSearch</code></td>
+<td>A search runs</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforeSort</code>, <code>tablixjs:afterSort</code></td>
+<td>Sorting changes</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforePageChange</code>, <code>tablixjs:afterPageChange</code></td>
+<td>The page changes (payload has <code>oldPage</code> and <code>newPage</code>)</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforePageSizeChange</code>, <code>tablixjs:afterPageSizeChange</code></td>
+<td>The page size changes</td>
+</tr>
+<tr>
+<td><code>tablixjs:beforeSelect</code>, <code>tablixjs:afterSelect</code></td>
+<td>Row selection is about to change, has changed (<code>afterSelect</code> payload has <code>selectedRows</code> and <code>selectedData</code>)</td>
+</tr>
+<tr>
+<td><code>tablixjs:selectionChanged</code></td>
+<td>Same as <code>tablixjs:afterSelect</code>, sent with it</td>
+</tr>
+<tr>
+<td><code>tablixjs:selectAll</code></td>
+<td>All rows were selected (payload has <code>selectedIds</code>, <code>selectedData</code> and <code>count</code>)</td>
+</tr>
+<tr>
+<td><code>tablixjs:rowClick</code></td>
+<td>A row was clicked (payload has <code>rowData</code> and <code>rowIndex</code>)</td>
+</tr>
+<tr>
+<td><code>tablixjs:afterExport</code></td>
+<td>A CSV export was made</td>
+</tr>
+</tbody></table>
+<p>There are no separate events for one selected or deselected row: use <code>tablixjs:selectionChanged</code> and compare <code>selectedRows</code>.</p>
 <h2 id="static-methods">Static Methods</h2>
 <p>The wrapper provides some static utility methods:</p>
-<pre><code class="lang-javascript">// Get TablixJS<span class="hljs-built_in"> instance </span>from any element
-var<span class="hljs-built_in"> instance </span>= $.fn.tablixJS.getInstance('<span class="hljs-comment">#myTable');</span>
+<pre><code class="lang-javascript"><span class="hljs-comment">// Get TablixJS instance from any element</span>
+<span class="hljs-keyword">var</span> instance = $.fn.<span class="hljs-property">tablixJS</span>.<span class="hljs-title function_">getInstance</span>(<span class="hljs-string">&#x27;#myTable&#x27;</span>);
 
-// Check<span class="hljs-built_in"> if </span>element has TablixJS initialized
-var isInitialized = $.fn.tablixJS.isInitialized('<span class="hljs-comment">#myTable');</span>
+<span class="hljs-comment">// Check if element has TablixJS initialized</span>
+<span class="hljs-keyword">var</span> isInitialized = $.fn.<span class="hljs-property">tablixJS</span>.<span class="hljs-title function_">isInitialized</span>(<span class="hljs-string">&#x27;#myTable&#x27;</span>);
 
-// Destroy all TablixJS instances on the page
-$.fn.tablixJS.destroyAll();
+<span class="hljs-comment">// Destroy all TablixJS instances made by the plugin (also those whose element</span>
+<span class="hljs-comment">// was already removed from the page); returns how many were destroyed</span>
+<span class="hljs-keyword">var</span> destroyed = $.fn.<span class="hljs-property">tablixJS</span>.<span class="hljs-title function_">destroyAll</span>();
 
-// Get wrapper version
-console.log('TablixJS jQuery Wrapper version:', $.fn.tablixJS.version);
+<span class="hljs-comment">// Options used by every new table</span>
+$.fn.<span class="hljs-property">tablixJS</span>.<span class="hljs-property">defaults</span> = { <span class="hljs-attr">pagination</span>: { <span class="hljs-attr">pageSize</span>: <span class="hljs-number">25</span> } };
+
+<span class="hljs-comment">// The TablixJS Table class</span>
+<span class="hljs-keyword">var</span> <span class="hljs-title class_">Table</span> = $.fn.<span class="hljs-property">tablixJS</span>.<span class="hljs-property">Table</span>;
+
+<span class="hljs-comment">// Get wrapper version (the same as the TablixJS version)</span>
+<span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;TablixJS jQuery Wrapper version:&#x27;</span>, $.fn.<span class="hljs-property">tablixJS</span>.<span class="hljs-property">version</span>);
 </code></pre>
 <h2 id="multiple-tables">Multiple Tables</h2>
 <p>You can initialize multiple tables on the same page:</p>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Initialize multiple tables</span>
-$(<span class="hljs-string">'.data-table'</span>).tablixJS({
+$(<span class="hljs-string">&#x27;.data-table&#x27;</span>).<span class="hljs-title function_">tablixJS</span>({
   <span class="hljs-attr">pagination</span>: { <span class="hljs-attr">pageSize</span>: <span class="hljs-number">10</span> },
   <span class="hljs-attr">sorting</span>: { <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span> }
 });
 
 <span class="hljs-comment">// Call methods on specific tables</span>
-$(<span class="hljs-string">'#table1'</span>).tablixJS(<span class="hljs-string">'loadData'</span>, data1);
-$(<span class="hljs-string">'#table2'</span>).tablixJS(<span class="hljs-string">'loadData'</span>, data2);
+$(<span class="hljs-string">&#x27;#table1&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;loadData&#x27;</span>, data1);
+$(<span class="hljs-string">&#x27;#table2&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;loadData&#x27;</span>, data2);
 
 <span class="hljs-comment">// Or call methods on all tables</span>
-$(<span class="hljs-string">'.data-table'</span>).tablixJS(<span class="hljs-string">'clearSearch'</span>);
+$(<span class="hljs-string">&#x27;.data-table&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(<span class="hljs-string">&#x27;clearSearch&#x27;</span>);
 </code></pre>
+<p>Each table gets its own element ids (for example for the search box and page size select), so several tables, and controls shown both above and below a table (<code>controls: { position: &#39;both&#39; }</code>), work on one page.</p>
 <h2 id="integration-with-existing-jquery-code">Integration with Existing jQuery Code</h2>
 <p>The wrapper integrates seamlessly with existing jQuery workflows:</p>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Chain with other jQuery methods</span>

@@ -34,19 +34,15 @@ const external = [
 ];
 
 export default [
-  // Clean dist folder first
-  {
-    input: 'src/index.js',
-    plugins: [
-      del({ targets: 'dist/*' })
-    ]
-  },
-  
-  // ES Module build (unminified)
+  // ES Module build (unminified). Builds run in order: this first one also empties dist/
+  // (a build without output would print the whole bundle to the terminal)
   {
     input: 'src/index.js',
     external,
-    plugins: commonPlugins,
+    plugins: [
+      del({ targets: 'dist/*' }),
+      ...commonPlugins
+    ],
     output: {
       file: 'dist/tablixjs.esm.js',
       format: 'es',
@@ -84,13 +80,14 @@ export default [
     }
   },
 
-  // CommonJS build
+  // CommonJS build. The package is "type": "module", so Node reads every .js file as an
+  // ES module: the CommonJS file needs the .cjs extension for require() to work.
   {
     input: 'src/index.js',
     external,
     plugins: commonPlugins,
     output: {
-      file: 'dist/tablixjs.cjs.js',
+      file: 'dist/tablixjs.cjs',
       format: 'cjs',
       sourcemap: true,
       exports: 'named',

@@ -87,11 +87,13 @@ export default class Localization {
       'filter.apply': 'Apply',
       'filter.clear': 'Clear',
       'filter.cancel': 'Cancel',
+      'filter.none': 'None',
       'filter.contains': 'Contains',
-      'filter.startsWith': 'Starts with',
+      'filter.notContains': 'Does not contain',
+      'filter.startsWith': 'Begins with',
       'filter.endsWith': 'Ends with',
-      'filter.equals': 'Equals',
-      'filter.notEquals': 'Not equals',
+      'filter.equals': 'Is equal to',
+      'filter.notEquals': 'Is not equal to',
       'filter.greaterThan': 'Greater than',
       'filter.lessThan': 'Less than',
       'filter.greaterThanOrEqual': 'Greater than or equal',
@@ -420,7 +422,9 @@ export default class Localization {
       'ru': 'ru-RU',
       'ja': 'ja-JP',
       'ko': 'ko-KR',
-      'zh': 'zh-CN'
+      'zh': 'zh-CN',
+      // Plain 'sr' formats in Cyrillic; the bundled Serbian texts are in Latin script
+      'sr': 'sr-Latn-RS'
     };
 
     return languageToLocaleMap[this.currentLanguage] || this.currentLanguage || 'en-US';

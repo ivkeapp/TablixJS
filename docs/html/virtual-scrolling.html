@@ -12,20 +12,22 @@
 <li>✅ <strong>Framework Compatibility</strong> - Works with React, jQuery, and vanilla JavaScript</li>
 </ul>
 <h2 id="configuration">Configuration</h2>
-<pre><code class="lang-javascript"><span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> <span class="hljs-keyword">Table</span>(<span class="hljs-string">'#container'</span>, {
-  virtualScroll: {
-    enabled: <span class="hljs-keyword">true</span>,              <span class="hljs-comment">// Enable virtual scrolling</span>
-    buffer: <span class="hljs-number">10</span>,                 <span class="hljs-comment">// Number of rows to render above/below viewport</span>
-    rowHeight: <span class="hljs-keyword">null</span>,            <span class="hljs-comment">// Auto-detect row height (or set fixed value)</span>
-    containerHeight: <span class="hljs-number">400</span>        <span class="hljs-comment">// Scroll container height in pixels</span>
+<pre><code class="lang-javascript"><span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Table</span>(<span class="hljs-string">&#x27;#container&#x27;</span>, {
+  <span class="hljs-attr">virtualScroll</span>: {
+    <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span>,              <span class="hljs-comment">// Enable virtual scrolling</span>
+    <span class="hljs-attr">buffer</span>: <span class="hljs-number">10</span>,                 <span class="hljs-comment">// Number of rows to render above/below viewport</span>
+    <span class="hljs-attr">rowHeight</span>: <span class="hljs-literal">null</span>,            <span class="hljs-comment">// Auto-detect row height (or set fixed value)</span>
+    <span class="hljs-attr">containerHeight</span>: <span class="hljs-number">400</span>        <span class="hljs-comment">// Scroll container height in pixels</span>
   },
-
-  <span class="hljs-comment">// <span class="hljs-doctag">Note:</span> Disable pagination when using virtual scrolling</span>
-  pagination: {
-    enabled: <span class="hljs-keyword">false</span>
+  
+  <span class="hljs-comment">// Virtual scrolling shows all rows in one list: pagination is ignored while it is on,</span>
+  <span class="hljs-comment">// so it can be turned off</span>
+  <span class="hljs-attr">pagination</span>: {
+    <span class="hljs-attr">enabled</span>: <span class="hljs-literal">false</span>
   }
 });
 </code></pre>
+<p>In client mode, virtual scrolling replaces pagination: while it is on, all rows (after filters, search and sorting) are in one scrolling list and no page controls are shown. In server mode (<code>pagination.mode</code>, <code>sorting.mode</code> or <code>filtering.mode</code> set to <code>&#39;server&#39;</code>) virtual scrolling is not used: the server sends one page at a time and the table shows it with the pagination controls.</p>
 <h2 id="basic-usage">Basic Usage</h2>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Generate large dataset</span>
 <span class="hljs-keyword">const</span> data = [];
@@ -99,15 +101,16 @@ table.loadData(data);
 </code></pre>
 <h2 id="api-methods">API Methods</h2>
 <h3 id="enable-disable-virtual-scrolling">Enable/Disable Virtual Scrolling</h3>
+<p><code>setEnabled()</code> renders the table again from the first page and returns a Promise:</p>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Enable virtual scrolling</span>
-<span class="hljs-keyword">table</span>.virtualScrollManager.setEnabled(true);
+<span class="hljs-keyword">await</span> table.<span class="hljs-property">virtualScrollManager</span>.<span class="hljs-title function_">setEnabled</span>(<span class="hljs-literal">true</span>);
 
-<span class="hljs-comment">// Disable virtual scrolling</span>
-<span class="hljs-keyword">table</span>.virtualScrollManager.setEnabled(false);
+<span class="hljs-comment">// Disable virtual scrolling (pagination, if enabled, is shown again)</span>
+<span class="hljs-keyword">await</span> table.<span class="hljs-property">virtualScrollManager</span>.<span class="hljs-title function_">setEnabled</span>(<span class="hljs-literal">false</span>);
 
 <span class="hljs-comment">// Check if virtual scrolling is enabled</span>
-if (<span class="hljs-keyword">table</span>.virtualScrollManager.isEnabled()) {
-  console.log(<span class="hljs-string">'Virtual scrolling is active'</span>);
+<span class="hljs-keyword">if</span> (table.<span class="hljs-property">virtualScrollManager</span>.<span class="hljs-title function_">isEnabled</span>()) {
+  <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Virtual scrolling is active&#x27;</span>);
 }
 </code></pre>
 <h3 id="scroll-to-specific-row">Scroll to Specific Row</h3>
@@ -179,7 +182,7 @@ console.log(<span class="hljs-string">'Performance Statistics:'</span>, {
 <li><strong>Use lightweight renderers</strong> - Avoid complex DOM manipulation in cell renderers</li>
 <li><strong>Optimize CSS</strong> - Use efficient selectors and avoid expensive styles</li>
 <li><strong>Monitor performance</strong> - Use built-in performance metrics to tune settings</li>
-<li><strong>Consider pagination</strong> - For extremely large datasets, combine with server-side pagination</li>
+<li><strong>Consider server-side pagination</strong> - For extremely large datasets, load one page at a time from the server instead (virtual scrolling is not used in server mode)</li>
 </ol>
 <h2 id="browser-compatibility">Browser Compatibility</h2>
 <p>Virtual scrolling is supported in all modern browsers:</p>

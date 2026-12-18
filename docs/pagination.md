@@ -40,7 +40,7 @@ const table = new Table('#myTable', {
 
 ```javascript
 // Define your server data loader
-async function loadDataFromServer({ page, pageSize, filters, sorts }) {
+async function loadDataFromServer({ page, pageSize, sort, filters, search }) {
   const response = await fetch(`/api/data?page=${page}&size=${pageSize}`);
   const result = await response.json();
   
@@ -179,14 +179,15 @@ When using server-side pagination, your data loader function receives these para
 async function serverDataLoader({
   page,      // Current page number (1-indexed)
   pageSize,  // Number of records per page
-  filters,   // Current filter criteria object
-  sorts      // Current sort criteria array
+  sort,      // { column, direction }, or {} when not sorted
+  filters,   // Column filters by column name, {} when there are none
+  search     // Global search term ('' when empty)
 }) {
   // Your server request logic here
   const response = await fetch(`/api/data`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ page, pageSize, filters, sorts })
+    body: JSON.stringify({ page, pageSize, sort, filters, search })
   });
   
   const result = await response.json();
@@ -209,7 +210,7 @@ await table.filter({ name: 'John' });
 console.log(table.getPaginationInfo().currentPage); // 1
 
 // When sorting, pagination resets to page 1
-await table.sort([{ column: 'name', direction: 'asc' }]);
+await table.sort('name', 'asc');
 console.log(table.getPaginationInfo().currentPage); // 1
 ```
 

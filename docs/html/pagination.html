@@ -31,22 +31,22 @@ const <span class="hljs-keyword">table</span> = new <span class="hljs-comment">T
 </code></pre>
 <h3 id="server-side-pagination">Server-side Pagination</h3>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Define your server data loader</span>
-<span class="hljs-keyword">async</span> <span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">loadDataFromServer</span>(<span class="hljs-params">{ page, pageSize, filters, sorts }</span>) </span>{
-  <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> fetch(<span class="hljs-string">`/api/data?page=<span class="hljs-subst">${page}</span>&amp;size=<span class="hljs-subst">${pageSize}</span>`</span>);
-  <span class="hljs-keyword">const</span> result = <span class="hljs-keyword">await</span> response.json();
-
+<span class="hljs-keyword">async</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">loadDataFromServer</span>(<span class="hljs-params">{ page, pageSize, sort, filters, search }</span>) {
+  <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> <span class="hljs-title function_">fetch</span>(<span class="hljs-string">`/api/data?page=<span class="hljs-subst">${page}</span>&amp;size=<span class="hljs-subst">${pageSize}</span>`</span>);
+  <span class="hljs-keyword">const</span> result = <span class="hljs-keyword">await</span> response.<span class="hljs-title function_">json</span>();
+  
   <span class="hljs-keyword">return</span> {
-    <span class="hljs-attr">data</span>: result.items,     <span class="hljs-comment">// Array of records for current page</span>
-    totalRows: result.total <span class="hljs-comment">// Total number of records</span>
+    <span class="hljs-attr">data</span>: result.<span class="hljs-property">items</span>,     <span class="hljs-comment">// Array of records for current page</span>
+    <span class="hljs-attr">totalRows</span>: result.<span class="hljs-property">total</span> <span class="hljs-comment">// Total number of records</span>
   };
 }
 
-<span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> Table(<span class="hljs-string">'#myTable'</span>, {
+<span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Table</span>(<span class="hljs-string">&#x27;#myTable&#x27;</span>, {
   <span class="hljs-attr">columns</span>: [...],
   <span class="hljs-attr">pagination</span>: {
     <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span>,
     <span class="hljs-attr">pageSize</span>: <span class="hljs-number">25</span>,
-    <span class="hljs-attr">mode</span>: <span class="hljs-string">'server'</span>,
+    <span class="hljs-attr">mode</span>: <span class="hljs-string">&#x27;server&#x27;</span>,
     <span class="hljs-attr">serverDataLoader</span>: loadDataFromServer
   }
 });
@@ -145,37 +145,38 @@ table.<span class="hljs-literal">on</span>(<span class="hljs-string">'pageLoadEr
 </code></pre>
 <h2 id="server-side-data-loader">Server-side Data Loader</h2>
 <p>When using server-side pagination, your data loader function receives these parameters:</p>
-<pre><code class="lang-javascript"><span class="hljs-keyword">async</span> <span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">serverDataLoader</span>(<span class="hljs-params">{
+<pre><code class="lang-javascript"><span class="hljs-keyword">async</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">serverDataLoader</span>(<span class="hljs-params">{
   page,      <span class="hljs-comment">// Current page number (1-indexed)</span>
   pageSize,  <span class="hljs-comment">// Number of records per page</span>
-  filters,   <span class="hljs-comment">// Current filter criteria object</span>
-  sorts      <span class="hljs-comment">// Current sort criteria array</span>
-}</span>) </span>{
+  sort,      <span class="hljs-comment">// { column, direction }, or {} when not sorted</span>
+  filters,   <span class="hljs-comment">// Column filters by column name, {} when there are none</span>
+  search     <span class="hljs-comment">// Global search term (&#x27;&#x27; when empty)</span>
+}</span>) {
   <span class="hljs-comment">// Your server request logic here</span>
-  <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> fetch(<span class="hljs-string">`/api/data`</span>, {
-    <span class="hljs-attribute">method</span>: <span class="hljs-string">'POST'</span>,
-    <span class="hljs-attribute">headers</span>: { <span class="hljs-string">'Content-Type'</span>: <span class="hljs-string">'application/json'</span> },
-    <span class="hljs-attribute">body</span>: <span class="hljs-built_in">JSON</span>.stringify({ page, pageSize, filters, sorts })
+  <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> <span class="hljs-title function_">fetch</span>(<span class="hljs-string">`/api/data`</span>, {
+    <span class="hljs-attr">method</span>: <span class="hljs-string">&#x27;POST&#x27;</span>,
+    <span class="hljs-attr">headers</span>: { <span class="hljs-string">&#x27;Content-Type&#x27;</span>: <span class="hljs-string">&#x27;application/json&#x27;</span> },
+    <span class="hljs-attr">body</span>: <span class="hljs-title class_">JSON</span>.<span class="hljs-title function_">stringify</span>({ page, pageSize, sort, filters, search })
   });
-
-  <span class="hljs-keyword">const</span> result = <span class="hljs-keyword">await</span> response.json();
-
+  
+  <span class="hljs-keyword">const</span> result = <span class="hljs-keyword">await</span> response.<span class="hljs-title function_">json</span>();
+  
   <span class="hljs-comment">// Must return this structure:</span>
   <span class="hljs-keyword">return</span> {
-    <span class="hljs-attribute">data</span>: result.records,    <span class="hljs-comment">// Array of records for this page</span>
-    <span class="hljs-attribute">totalRows</span>: result.total  <span class="hljs-comment">// Total number of records (for pagination calculation)</span>
+    <span class="hljs-attr">data</span>: result.<span class="hljs-property">records</span>,    <span class="hljs-comment">// Array of records for this page</span>
+    <span class="hljs-attr">totalRows</span>: result.<span class="hljs-property">total</span>  <span class="hljs-comment">// Total number of records (for pagination calculation)</span>
   };
 }
 </code></pre>
 <h2 id="integration-with-filtering-and-sorting">Integration with Filtering and Sorting</h2>
 <p>Pagination automatically integrates with filtering and sorting:</p>
 <pre><code class="lang-javascript"><span class="hljs-comment">// When filtering, pagination resets to page 1</span>
-<span class="hljs-selector-tag">await</span> <span class="hljs-selector-tag">table</span><span class="hljs-selector-class">.filter</span>({ <span class="hljs-attribute">name</span>: <span class="hljs-string">'John'</span> });
-<span class="hljs-selector-tag">console</span><span class="hljs-selector-class">.log</span>(table.getPaginationInfo().currentPage); <span class="hljs-comment">// 1</span>
+<span class="hljs-keyword">await</span> table.<span class="hljs-title function_">filter</span>({ <span class="hljs-attr">name</span>: <span class="hljs-string">&#x27;John&#x27;</span> });
+<span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(table.<span class="hljs-title function_">getPaginationInfo</span>().<span class="hljs-property">currentPage</span>); <span class="hljs-comment">// 1</span>
 
 <span class="hljs-comment">// When sorting, pagination resets to page 1</span>
-<span class="hljs-selector-tag">await</span> <span class="hljs-selector-tag">table</span><span class="hljs-selector-class">.sort</span>([{ <span class="hljs-attribute">column</span>: <span class="hljs-string">'name'</span>, <span class="hljs-attribute">direction</span>: <span class="hljs-string">'asc'</span> }]);
-<span class="hljs-selector-tag">console</span><span class="hljs-selector-class">.log</span>(table.getPaginationInfo().currentPage); <span class="hljs-comment">// 1</span>
+<span class="hljs-keyword">await</span> table.<span class="hljs-title function_">sort</span>(<span class="hljs-string">&#x27;name&#x27;</span>, <span class="hljs-string">&#x27;asc&#x27;</span>);
+<span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(table.<span class="hljs-title function_">getPaginationInfo</span>().<span class="hljs-property">currentPage</span>); <span class="hljs-comment">// 1</span>
 </code></pre>
 <p>For server-side pagination, your data loader will receive the current filter and sort state.</p>
 <h2 id="css-customization">CSS Customization</h2>

@@ -6,5 +6,5 @@ export default Table;
 // Named exports for convenience
 export { Table };
 
-// Version info (keep in sync with package.json)
-export const version = '1.1.2';
+// Version info (kept in src/version.js, in sync with package.json)
+export { version } from './version.js';

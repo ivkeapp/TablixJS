@@ -114,10 +114,10 @@ const validatedTable = new Table('#validatedTable', {
 });
 
 // Prevent selection of inactive employees
-validatedTable.eventManager.on('beforeSelect', (event) => {
+validatedTable.on('beforeSelect', (event) => {
   if (event.rowData.status === 'Inactive') {
     alert('Cannot select inactive employees');
-    throw new Error('Selection prevented');
+    event.preventDefault();
   }
 });
 
