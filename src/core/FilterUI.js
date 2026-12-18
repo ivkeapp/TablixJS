@@ -605,7 +605,14 @@ export default class FilterUI {
       filterConfig = this.collectConditionFilter(dropdown);
     }
 
-    await this.filterManager.applyFilter(columnName, filterConfig);
+    try {
+      await this.filterManager.applyFilter(columnName, filterConfig);
+    } catch (error) {
+      // Called from a button click: nobody else would see a failed server load.
+      // The dropdown stays open so the user can try again.
+      console.error('TablixJS: applying the filter failed:', error);
+      return;
+    }
     this.closeAllDropdowns();
   }
 
@@ -652,7 +659,12 @@ export default class FilterUI {
    * @param {string} columnName - Column name
    */
   async clearFilter(columnName) {
-    await this.filterManager.clearFilter(columnName);
+    try {
+      await this.filterManager.clearFilter(columnName);
+    } catch (error) {
+      console.error('TablixJS: clearing the filter failed:', error);
+      return;
+    }
     this.closeAllDropdowns();
   }
 

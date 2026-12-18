@@ -199,36 +199,54 @@ export default class PaginationManager {
    * Change page size
    */
   async changePageSize(newPageSize) {
+    newPageSize = Number(newPageSize);
+    if (!Number.isInteger(newPageSize) || newPageSize < 1) {
+      console.warn(`TablixJS: invalid page size "${newPageSize}"`);
+      return;
+    }
+
     if (newPageSize === this.pageSize) {
       return;
     }
 
     const oldPageSize = this.pageSize;
-    this.pageSize = newPageSize;
+    const oldPage = this.currentPage;
 
     // Try to maintain current position in the dataset
-    const currentRow = (this.currentPage - 1) * oldPageSize;
+    const currentRow = (oldPage - 1) * oldPageSize;
     const newPage = Math.floor(currentRow / newPageSize) + 1;
 
-    this.updatePaginationInfo();
-    
-    // Update state manager
-    if (this.table.stateManager) {
-      this.table.stateManager.updatePagination({ 
-        pageSize: newPageSize,
-        page: newPage
-      });
-    }
-    
     this.table.eventManager.trigger('beforePageSizeChange', {
       oldPageSize,
-      newPageSize: this.pageSize,
-      oldPage: this.currentPage,
+      newPageSize,
+      oldPage,
       newPage
     });
 
+    this.pageSize = newPageSize;
     this.currentPage = newPage;
-    await this.table.refreshTable();
+    this.updatePaginationInfo();
+
+    // Update state manager
+    if (this.table.stateManager) {
+      this.table.stateManager.updatePagination({
+        pageSize: newPageSize,
+        page: this.currentPage
+      });
+    }
+
+    try {
+      await this.table.refreshTable();
+    } catch (error) {
+      // Loading failed (server mode): keep showing the old page size and page
+      this.pageSize = oldPageSize;
+      this.currentPage = oldPage;
+      this.updatePaginationInfo();
+      if (this.table.stateManager) {
+        this.table.stateManager.updatePagination({ pageSize: oldPageSize, page: oldPage });
+      }
+      throw error;
+    }
 
     this.table.eventManager.trigger('afterPageSizeChange', {
       oldPageSize,
@@ -342,24 +360,38 @@ export default class PaginationManager {
    * Switch between client and server mode
    */
   async setMode(mode, serverDataLoader = null) {
+    if (mode !== 'client' && mode !== 'server') {
+      throw new Error(`TablixJS: pagination mode must be "client" or "server", got "${mode}"`);
+    }
+
     if (mode === this.options.mode) {
       return;
     }
 
-    this.options.mode = mode;
-    if (mode === 'server' && serverDataLoader) {
-      this.options.serverDataLoader = serverDataLoader;
+    const loader = serverDataLoader || this.options.serverDataLoader;
+    if (mode === 'server' && typeof loader !== 'function') {
+      throw new Error('TablixJS: server pagination needs a serverDataLoader function');
     }
 
-    // Reset to first page when switching modes
-    this.currentPage = 1;
-    this.updatePaginationInfo();
-    
-    // Update state manager
-    if (this.table.stateManager) {
-      this.table.stateManager.updatePagination({ page: 1 });
+    this.options.mode = mode;
+    if (mode === 'server') {
+      this.options.serverDataLoader = loader;
+    } else {
+      // Client mode counts the rows it has; the server total no longer applies
+      this.table.dataManager.serverTotalRows = null;
     }
-    
-    await this.table.refreshTable();
+
+    // The table reads the mode and loader from its own options to decide where rows come from
+    const tableOptions = this.table.options.pagination;
+    if (tableOptions && typeof tableOptions === 'object') {
+      tableOptions.mode = mode;
+      if (mode === 'server') {
+        tableOptions.serverDataLoader = loader;
+      }
+    }
+
+    // Back to page 1 and render once: client mode rebuilds the rows it has,
+    // server mode loads the first page
+    await this.table._applyDataState();
   }
 }

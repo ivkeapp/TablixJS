@@ -157,6 +157,9 @@ export default class Table {
       this.virtualScrollManager = new VirtualScrollManager(this, this.options.virtualScroll);
     }
 
+    // Number of the newest server request (see _loadServerData)
+    this._serverRequestId = 0;
+
     // Resolves with the table when the first load and render are done, rejects if they fail:
     // await table.ready before calling methods that need the data
     this.ready = this.init();
@@ -237,13 +240,17 @@ export default class Table {
 
     // Get unified parameters from state manager
     const params = this.stateManager.getServerParams();
-    
-    this.stateManager.updateLoading(true);
+
+    // Number every request: when a newer one was sent meanwhile (fast typing, quick page
+    // clicks), this one's answer is out of date and must not replace the table
+    const requestId = ++this._serverRequestId;
+
+    this._setLoading(true);
     this.eventManager.trigger('beforeServerLoad', params);
 
     try {
       let result;
-      
+
       // Determine which loader to use based on the operation
       // Priority: serverFilterLoader > serverSortLoader > serverDataLoader
       if (this.options.filtering && 
@@ -266,28 +273,77 @@ export default class Table {
         throw new Error('No server data loader configured for server-side operations');
       }
 
+      if (this._isStaleRequest(requestId)) {
+        return null;
+      }
+
+      if (!result || !Array.isArray(result.data)) {
+        throw new Error('TablixJS: the server loader must return { data: [...], totalRows: number }');
+      }
+
       // Update data manager with server response
       this.dataManager.setServerData(result.data, result.totalRows);
-      
+
       // Update state manager with total rows
       this.stateManager.updatePagination({ totalRows: result.totalRows });
-      
+
       // Update pagination manager info
       if (this.paginationManager) {
         this.paginationManager.updatePaginationInfo(result.totalRows);
       }
 
+      // Loading ends before the render, so the new pagination bar has no loading text
+      this._setLoading(false, { render: false });
+
       // Render the table with the loaded data
       this.renderer.renderTable(result.data);
 
-      this.stateManager.updateLoading(false);
       this.eventManager.trigger('afterServerLoad', { params, result });
-      
+
       return result.data;
     } catch (error) {
-      this.stateManager.updateLoading(false);
+      // A newer request is running: it decides what the table shows
+      if (this._isStaleRequest(requestId)) {
+        return null;
+      }
+      this._setLoading(false);
       this.eventManager.trigger('serverLoadError', { params, error });
       throw error;
+    }
+  }
+
+  /**
+   * Check whether a server request was replaced by a newer one (or the table is gone)
+   * @private
+   */
+  _isStaleRequest(requestId) {
+    return this._destroyed || requestId !== this._serverRequestId;
+  }
+
+  /**
+   * Mark the table as loading from the server, or done loading
+   * @private
+   * @param {boolean} isLoading - Loading state
+   * @param {Object} [options]
+   * @param {boolean} [options.render=true] - Re-render the pagination bar (it shows "Loading...")
+   */
+  _setLoading(isLoading, { render = true } = {}) {
+    this.stateManager.updateLoading(isLoading);
+    if (this.paginationManager) {
+      this.paginationManager.isLoading = isLoading;
+    }
+
+    const wrapper = this.container ? this.container.querySelector('.tablix-wrapper') : null;
+    if (wrapper) {
+      if (isLoading) {
+        wrapper.setAttribute('aria-busy', 'true');
+      } else {
+        wrapper.removeAttribute('aria-busy');
+      }
+    }
+
+    if (render && this.renderer) {
+      this.renderer.renderPagination();
     }
   }
 
@@ -305,9 +361,10 @@ export default class Table {
     // Check if we're in server mode
     const isServerMode = this._isServerMode();
     
-    if (isServerMode && this.stateManager.isReady()) {
-      // For server mode after initialization, always use unified server loading
-      dataToRender = await this._loadServerData();
+    if (isServerMode) {
+      // Server mode: one request with the current state. A change made while the first load
+      // is still running sends its own request, and only the newest answer is shown.
+      await this._loadServerData();
       return; // _loadServerData already renders the table
     }
     
@@ -352,12 +409,14 @@ export default class Table {
 
     if (!this._isServerMode()) {
       this.dataManager.recompute();
-      if (this.paginationManager) {
-        if (resetPage) {
-          this.paginationManager.resetPage();
-        } else {
-          this.paginationManager.updatePaginationInfo();
-        }
+    }
+
+    // Both modes: the pagination bar and the server request must agree on the page
+    if (this.paginationManager) {
+      if (resetPage) {
+        this.paginationManager.resetPage();
+      } else {
+        this.paginationManager.updatePaginationInfo();
       }
     }
 

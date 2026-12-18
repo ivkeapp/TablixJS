@@ -58,7 +58,7 @@ export default class SearchManager {
       searchInput.addEventListener('input', this.handleSearchInput);
       searchInput.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-          this.clearSearch();
+          this.clearSearch().catch(error => console.error('TablixJS: clearing the search failed:', error));
         }
       });
     }
@@ -85,7 +85,10 @@ export default class SearchManager {
 
     // Debounce search based on configurable delay
     this.searchTimeout = setTimeout(() => {
-      this.performSearch(searchTerm);
+      // Nobody awaits a search started by typing: report a failed server load here
+      this.performSearch(searchTerm).catch(error => {
+        console.error('TablixJS: search failed:', error);
+      });
     }, this.options.searchDelay);
   }
 
@@ -95,7 +98,7 @@ export default class SearchManager {
    */
   handleSearchClear(event) {
     event.preventDefault();
-    this.clearSearch();
+    this.clearSearch().catch(error => console.error('TablixJS: clearing the search failed:', error));
   }
 
   /**
@@ -130,20 +133,9 @@ export default class SearchManager {
       this.table.stateManager.resetPage();
     }
 
-    // Check if we're in server mode
-    const isServerMode = this.table._isServerMode && this.table._isServerMode();
-
-    if (isServerMode) {
-      // Server mode - let refreshTable handle the server request with search param
-      // Reset pagination to first page
-      if (this.table.paginationManager) {
-        this.table.paginationManager.currentPage = 1;
-      }
-      await this.table.refreshTable();
-    } else {
-      // Client mode - rebuild the rows locally (column filters, this search, sort) and render once
-      await this.table._applyDataState();
-    }
+    // Back to page 1 and render once: client mode rebuilds the rows locally
+    // (column filters, this search, sort); server mode sends one request with the search term
+    await this.table._applyDataState();
 
     if (this.table._destroyed) {
       return;
