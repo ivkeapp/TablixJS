@@ -109,24 +109,13 @@ export default class VirtualScrollManager {
 
       // Skip click handling if we just finished a drag
       if (this.justFinishedDrag) {
-        console.log('Skipping click - just finished drag');
         return;
       }
 
       const virtualIndex = parseInt(row.getAttribute('data-virtual-index'));
       const rowData = this.data[virtualIndex];
-      
+
       if (rowData) {
-        console.log('VirtualScroll rowClickHandler triggered:', { 
-          virtualIndex, 
-          rowId: rowData.id,
-          ctrlKey: event.ctrlKey,
-          shiftKey: event.shiftKey,
-          metaKey: event.metaKey,
-          eventType: event.type,
-          timestamp: Date.now()
-        });
-        
         // Trigger row click event for selection manager
         this.table.eventManager.trigger('rowClick', {
           rowData,
@@ -665,7 +654,6 @@ export default class VirtualScrollManager {
     
     if (isSelected) {
       tr.classList.add('tablix-selected');
-      console.log('Row initially selected:', originalIndex, rowData.id);
     }
 
     // Render cells

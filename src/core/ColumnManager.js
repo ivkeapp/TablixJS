@@ -10,6 +10,8 @@
  * - Column sizing via width / minWidth / maxWidth
  */
 
+import { toDate } from './utils.js';
+
 // Special `width` value that shrinks a column to fit its content
 const FIT_CONTENT = 'fit-content';
 const SIZE_PROPS = ['width', 'minWidth', 'maxWidth'];
@@ -18,7 +20,7 @@ export default class ColumnManager {
   constructor(table) {
     this.table = table;
     this.columns = [];
-    this.formatters = new Map(); // Cache for compiled formatters
+    this.formatters = new Map(); // Cache for compiled formatters, keyed by column object
     this.supportedFormats = ['text', 'date', 'currency', 'number', 'percent'];
   }
 
@@ -140,11 +142,12 @@ export default class ColumnManager {
   compileFormatters() {
     this.formatters.clear();
 
+    // Keyed by the column object: several columns may show the same field with different formats
     this.columns.forEach(column => {
       if (column.format) {
         const formatter = this.createFormatter(column);
         if (formatter) {
-          this.formatters.set(column.name, formatter);
+          this.formatters.set(column, formatter);
         }
       }
     });
@@ -189,12 +192,11 @@ export default class ColumnManager {
   formatCellValue(column, value, row) {
     // Support both column object (new) and column name (backwards compatibility)
     const columnObj = typeof column === 'string' ? this.getColumn(column) : column;
-    const columnName = columnObj ? columnObj.name : column;
-    
+    const formatter = columnObj ? this.formatters.get(columnObj) : undefined;
+
     // Priority 1: Custom renderer (overrides everything)
     if (columnObj && columnObj.renderer) {
       // If renderer wants formatted value, provide it
-      const formatter = this.formatters.get(columnName);
       const formattedValue = formatter ? formatter(value) : value;
       const result = columnObj.renderer(value, row, formattedValue);
       return {
@@ -204,7 +206,6 @@ export default class ColumnManager {
     }
 
     // Priority 2: Format using cached formatter
-    const formatter = this.formatters.get(columnName);
     if (formatter) {
       return {
         value: formatter(value),
@@ -261,8 +262,8 @@ export default class ColumnManager {
     if (value == null) return '';
 
     try {
-      const date = value instanceof Date ? value : new Date(value);
-      
+      const date = toDate(value);
+
       if (isNaN(date.getTime())) {
         return String(value); // Return original if invalid date
       }
@@ -374,10 +375,9 @@ export default class ColumnManager {
     }
 
     this.supportedFormats.push(formatType);
-    
+
     // You would extend createFormatter method to handle this
     // This is a placeholder for future plugin architecture
-    console.log(`TablixJS: Custom format '${formatType}' registered.`);
   }
 
   /**

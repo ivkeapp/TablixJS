@@ -47,8 +47,10 @@ export default class PaginationManager {
       // For client-side pagination, calculate from filtered data
       this.totalRows = this.table.dataManager.filteredData.length;
     } else {
-      // For server-side pagination, total rows should be provided
-      this.totalRows = totalRows || this.totalRows;
+      // For server-side pagination, total rows should be provided (0 is a valid total)
+      if (totalRows !== null && totalRows !== undefined) {
+        this.totalRows = totalRows;
+      }
     }
 
     this.totalPages = Math.ceil(this.totalRows / this.pageSize) || 1;
