@@ -74,7 +74,8 @@ export function toCsvField(value) {
 }
 
 /**
- * Check for an object literal ({} or Object.create(null)).
+ * Check for an object literal ({} or Object.create(null)), also one made in another
+ * frame (its Object.prototype is a different object, with no prototype of its own).
  * Arrays, DOM nodes, Dates and class instances are not plain objects.
  * @param {*} value - Value to check
  * @returns {boolean} True for a plain object
@@ -82,7 +83,7 @@ export function toCsvField(value) {
 export function isPlainObject(value) {
   if (value === null || typeof value !== 'object') return false;
   const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  return proto === null || Object.getPrototypeOf(proto) === null;
 }
 
 // Keys that would change an object's prototype instead of setting an option

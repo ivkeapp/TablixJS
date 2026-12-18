@@ -969,6 +969,7 @@ export default class Table {
   enableSelection() {
     if (this.selectionManager) {
       this.selectionManager.enable();
+      this._syncSelectionOptions();
     }
   }
 
@@ -978,6 +979,7 @@ export default class Table {
   disableSelection() {
     if (this.selectionManager) {
       this.selectionManager.disable();
+      this._syncSelectionOptions();
     }
   }
 
@@ -988,7 +990,18 @@ export default class Table {
   setSelectionMode(mode) {
     if (this.selectionManager) {
       this.selectionManager.setMode(mode);
+      this._syncSelectionOptions();
     }
+  }
+
+  /**
+   * The selection manager keeps its own copy of the selection options:
+   * show its current state in getOptions() too
+   * @private
+   */
+  _syncSelectionOptions() {
+    const { enabled, mode } = this.selectionManager.options;
+    this.options.selection = { ...(isPlainObject(this.options.selection) ? this.options.selection : {}), enabled, mode };
   }
 
   /**
