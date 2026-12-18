@@ -111,13 +111,27 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Wait for NPM registry update
-        run: sleep 60
-
-      - name: Test installation and import
+      # The registry can take several minutes to list a new version
+      - name: Install the published version
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          ATTEMPTS: 45
+          DELAY: 20
         run: |
           npm init -y
-          npm install "tablixjs@${{ needs.publish.outputs.version }}"
+          for attempt in $(seq 1 "$ATTEMPTS"); do
+            if npm install "tablixjs@$VERSION" --prefer-online --no-audit --no-fund; then
+              echo "✓ Installed tablixjs@$VERSION (attempt $attempt)"
+              exit 0
+            fi
+            echo "tablixjs@$VERSION is not available yet (attempt $attempt of $ATTEMPTS)"
+            sleep "$DELAY"
+          done
+          echo "::error::tablixjs@$VERSION could not be installed from npm"
+          exit 1
+
+      - name: Test import and require
+        run: |
           cat > test-import.mjs << 'EOF'
           import TablixJS, { version } from 'tablixjs';
           console.log('✓ ES Module import successful, version', version);
