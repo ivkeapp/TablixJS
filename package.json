@@ -1,6 +1,6 @@
 {
   "name": "tablixjs",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "TablixJS is a lightweight, dependency-free JavaScript library for building powerful, responsive data tables.",
   "type": "module",
   "main": "dist/tablixjs.cjs",
