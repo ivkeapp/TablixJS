@@ -312,7 +312,9 @@ export default class FilterUI {
     
     Object.entries(operators).forEach(([key, op]) => {
       const selected = condition.operator === key ? ' selected' : '';
-      html += `<option value="${this.escapeHtml(key)}"${selected}>${this.escapeHtml(op.label)}</option>`;
+      // Built-in operators have a translation key; custom ones may only have a label
+      const label = op.labelKey ? this.table.t(op.labelKey) : op.label;
+      html += `<option value="${this.escapeHtml(key)}"${selected}>${this.escapeHtml(label)}</option>`;
     });
     
     html += `

@@ -11,6 +11,7 @@ import SelectionManager from './SelectionManager.js';
 import VirtualScrollManager from './VirtualScroll.js';
 import Localization from './Localization.js';
 import StateManager from './StateManager.js';
+import { mergeOptions, isPlainObject } from './utils.js';
 import { frenchTranslations } from '../locales/fr.js';
 import { spanishTranslations } from '../locales/es.js';
 import { serbianTranslations } from '../locales/sr.js';
@@ -18,7 +19,9 @@ import { serbianTranslations } from '../locales/sr.js';
 export default class Table {
   constructor(container, options = {}) {
     this.container = typeof container === 'string' ? document.querySelector(container) : container;
-    this.options = {
+    // Nested option groups are merged with their defaults, so passing
+    // { controls: { position: 'bottom' } } keeps the other control defaults
+    this.options = mergeOptions({
       // Default options
       pagination: {
         enabled: true,
@@ -82,9 +85,8 @@ export default class Table {
       },
       // Localization options
       language: 'en',
-      translations: {},
-      ...options
-    };
+      translations: {}
+    }, options);
 
     // Initialize localization first (before other managers that might use it)
     this.localization = new Localization();
@@ -109,15 +111,15 @@ export default class Table {
     // Initialize managers
     this.eventManager = new EventManager();
     this.columnManager = new ColumnManager(this);
-    this.dataManager = new DataManager(this, options.data || []);
+    this.dataManager = new DataManager(this, this.options.data || []);
     this.renderer = new Renderer(this);
     
     // Initialize state manager for server-side operations
     this.stateManager = new StateManager(this);
     
     // Initialize columns if provided
-    if (options.columns) {
-      this.columnManager.initializeColumns(options.columns);
+    if (this.options.columns) {
+      this.columnManager.initializeColumns(this.options.columns);
     }
     
     // Initialize pagination if enabled
@@ -155,7 +157,11 @@ export default class Table {
       this.virtualScrollManager = new VirtualScrollManager(this, this.options.virtualScroll);
     }
 
-    this.init();
+    // Resolves with the table when the first load and render are done, rejects if they fail:
+    // await table.ready before calling methods that need the data
+    this.ready = this.init();
+    // Code that never awaits ready must not get an "unhandled rejection" error
+    this.ready.catch(() => {});
   }
 
   async init() {
@@ -181,7 +187,7 @@ export default class Table {
 
       // The table may have been destroyed while the initial load was running
       if (this._destroyed) {
-        return;
+        return this;
       }
 
       // Mark state as initialized
@@ -193,15 +199,18 @@ export default class Table {
       
       // Explicitly trigger afterRender to ensure selection works on first load
       this.eventManager.trigger('afterRender');
+      return this;
     } catch (error) {
       if (this._destroyed) {
-        return;
+        return this;
       }
       console.error('Failed to initialize table:', error);
       this.eventManager.trigger('loadError', { error, source: 'initialization' });
       if (this.renderer && this.renderer.renderError) {
         this.renderer.renderError(error);
       }
+      // Reject table.ready
+      throw error;
     }
   }
 
@@ -710,17 +719,37 @@ export default class Table {
   /**
    * Update table options
    */
-  async setOptions(newOptions) {
-    this.options = { ...this.options, ...newOptions };
-    
-    // Update pagination options if provided
-    if (newOptions.pagination && this.paginationManager) {
-      this.paginationManager.options = { ...this.paginationManager.options, ...newOptions.pagination };
+  async setOptions(newOptions = {}) {
+    // Merge nested groups, so setOptions({ search: { placeholder: 'x' } }) keeps the other search options
+    this.options = mergeOptions(this.options, newOptions);
+
+    // Managers keep their own copy of their option group
+    const managerOptions = [
+      ['pagination', this.paginationManager],
+      ['sorting', this.sortingManager],
+      ['filtering', this.filterManager],
+      ['search', this.searchManager]
+    ];
+    managerOptions.forEach(([key, manager]) => {
+      if (manager && isPlainObject(newOptions[key])) {
+        manager.options = mergeOptions(manager.options, newOptions[key]);
+      }
+    });
+
+    // Language and translations live in the localization module, not only in options
+    if (isPlainObject(newOptions.translations)) {
+      Object.keys(newOptions.translations).forEach(lang => {
+        this.localization.addTranslations(lang, newOptions.translations[lang]);
+      });
     }
-    
+    if (newOptions.language) {
+      this.localization.setLanguage(newOptions.language);
+      this.ensureLanguageTranslations(newOptions.language);
+    }
+
     // Update selection options if provided
     if (newOptions.selection && this.selectionManager) {
-      this.selectionManager.options = { ...this.selectionManager.options, ...newOptions.selection };
+      this.selectionManager.options = mergeOptions(this.selectionManager.options, newOptions.selection);
       
       // Re-initialize if enabled state changed
       if (newOptions.selection.enabled !== undefined) {
@@ -899,9 +928,32 @@ export default class Table {
     
     // Ensure language translations are available
     this.ensureLanguageTranslations(language);
-    
-    // Re-render table to apply new translations
-    this.refreshTable();
+
+    // Re-render table to apply new translations (no new server request)
+    return this._rerender();
+  }
+
+  /**
+   * Render the current rows again, e.g. after a language change.
+   * In server mode the rows already loaded are reused, so no request is sent.
+   * @private
+   * @returns {Promise<void>}
+   */
+  _rerender() {
+    if (this._destroyed) {
+      return Promise.resolve();
+    }
+
+    if (this._isServerMode()) {
+      // Before the first load finishes there is nothing to re-render:
+      // init() renders with the current language when the data arrives
+      if (this.stateManager.isReady()) {
+        this.renderer.renderTable(this.dataManager.getData());
+      }
+      return Promise.resolve();
+    }
+
+    return this.refreshTable();
   }
 
   /**
@@ -940,8 +992,9 @@ export default class Table {
   addTranslations(language, translations) {
     this.localization.addTranslations(language, translations);
     // If we just added translations for the current language, re-render
-    if (language === this.localization.getCurrentLanguage()) {
-      this.refreshTable();
+    if (typeof language === 'string' &&
+        language.toLowerCase().trim() === this.localization.getCurrentLanguage()) {
+      this._rerender();
     }
   }
 

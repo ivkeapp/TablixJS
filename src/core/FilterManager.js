@@ -25,16 +25,17 @@ export default class FilterManager {
     this.columnFilters = new Map(); // { columnName: { type, config, isActive } }
     
     // Supported filter operators
+    // labelKey is the translation key shown in the filter UI; label is the fallback text
     this.operators = {
-      'none': { label: 'None', apply: () => true },
-      'isEmpty': { label: 'Is empty', apply: (value) => value === null || value === undefined || value === '' },
-      'isNotEmpty': { label: 'Is not empty', apply: (value) => value !== null && value !== undefined && value !== '' },
-      'equals': { label: 'Is equal to', apply: (value, filterValue) => String(value).toLowerCase() === String(filterValue).toLowerCase() },
-      'notEquals': { label: 'Is not equal to', apply: (value, filterValue) => String(value).toLowerCase() !== String(filterValue).toLowerCase() },
-      'beginsWith': { label: 'Begins with', apply: (value, filterValue) => String(value).toLowerCase().startsWith(String(filterValue).toLowerCase()) },
-      'endsWith': { label: 'Ends with', apply: (value, filterValue) => String(value).toLowerCase().endsWith(String(filterValue).toLowerCase()) },
-      'contains': { label: 'Contains', apply: (value, filterValue) => String(value).toLowerCase().includes(String(filterValue).toLowerCase()) },
-      'notContains': { label: 'Does not contain', apply: (value, filterValue) => !String(value).toLowerCase().includes(String(filterValue).toLowerCase()) }
+      'none': { label: 'None', labelKey: 'filter.none', apply: () => true },
+      'isEmpty': { label: 'Is empty', labelKey: 'filter.isEmpty', apply: (value) => value === null || value === undefined || value === '' },
+      'isNotEmpty': { label: 'Is not empty', labelKey: 'filter.isNotEmpty', apply: (value) => value !== null && value !== undefined && value !== '' },
+      'equals': { label: 'Is equal to', labelKey: 'filter.equals', apply: (value, filterValue) => String(value).toLowerCase() === String(filterValue).toLowerCase() },
+      'notEquals': { label: 'Is not equal to', labelKey: 'filter.notEquals', apply: (value, filterValue) => String(value).toLowerCase() !== String(filterValue).toLowerCase() },
+      'beginsWith': { label: 'Begins with', labelKey: 'filter.startsWith', apply: (value, filterValue) => String(value).toLowerCase().startsWith(String(filterValue).toLowerCase()) },
+      'endsWith': { label: 'Ends with', labelKey: 'filter.endsWith', apply: (value, filterValue) => String(value).toLowerCase().endsWith(String(filterValue).toLowerCase()) },
+      'contains': { label: 'Contains', labelKey: 'filter.contains', apply: (value, filterValue) => String(value).toLowerCase().includes(String(filterValue).toLowerCase()) },
+      'notContains': { label: 'Does not contain', labelKey: 'filter.notContains', apply: (value, filterValue) => !String(value).toLowerCase().includes(String(filterValue).toLowerCase()) }
     };
 
     // Debounce timer for input filtering
