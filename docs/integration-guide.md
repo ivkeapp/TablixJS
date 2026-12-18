@@ -45,8 +45,8 @@ import { Table } from 'tablixjs';
 
 const table = new Table(document.getElementById('myTable'), {
     data: myData,
-    sortable: true,
-    filterable: true
+    sorting: { enabled: true },
+    filtering: { enabled: true }
 });
 ```
 
@@ -61,8 +61,8 @@ const { Table } = require('tablixjs');
 <script>
     const table = new TablixJS.Table(document.getElementById('myTable'), {
         data: myData,
-        sortable: true,
-        filterable: true
+        sorting: { enabled: true },
+        filtering: { enabled: true }
     });
 </script>
 ```
@@ -79,21 +79,21 @@ This includes both TablixJS core and jQuery wrapper in a single file:
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="path/to/tablix.jquery.min.js"></script>
 <script>
-    $('#myTable').tablixjs({
+    $('#myTable').tablixJS({
         data: myData,
-        sortable: true,
-        filterable: true
+        sorting: { enabled: true },
+        filtering: { enabled: true }
     });
 </script>
 ```
 
 **NPM Usage:**
 ```javascript
-// Import the bundled version
+// Import the bundled version (jQuery must already be global: window.jQuery)
 import 'tablixjs/jquery';
 
 // Use jQuery as normal
-$('#myTable').tablixjs(options);
+$('#myTable').tablixJS(options);
 ```
 
 #### Option 2: Standalone Plugin (Maximum Flexibility)
@@ -105,10 +105,10 @@ Load TablixJS and the jQuery plugin separately:
 <script src="path/to/tablixjs.umd.min.js"></script>
 <script src="path/to/tablix-jquery-plugin.min.js"></script>
 <script>
-    $('#myTable').tablixjs({
+    $('#myTable').tablixJS({
         data: myData,
-        sortable: true,
-        filterable: true
+        sorting: { enabled: true },
+        filtering: { enabled: true }
     });
 </script>
 ```
@@ -176,14 +176,18 @@ The build system generates multiple files for different use cases:
 dist/
 ├── tablixjs.esm.js          # ES Modules (modern)
 ├── tablixjs.esm.min.js      # ES Modules (minified)
-├── tablixjs.cjs.js          # CommonJS (Node.js)
+├── tablixjs.cjs             # CommonJS (require)
 ├── tablixjs.umd.js          # Universal (browser script tag)
 ├── tablixjs.umd.min.js      # Universal (minified)
 ├── tablix.jquery.js         # TablixJS + jQuery wrapper bundled
 ├── tablix.jquery.min.js     # TablixJS + jQuery wrapper (minified)
 ├── tablix-jquery-plugin.js  # jQuery plugin only (standalone)
-└── tablix-jquery-plugin.min.js  # jQuery plugin only (minified)
+├── tablix-jquery-plugin.min.js  # jQuery plugin only (minified)
+├── index.d.ts               # TypeScript types
+└── tablixjs.css             # Styles (plus tablixjs-theme-*.css)
 ```
+
+The CommonJS build has the `.cjs` extension because the package is `"type": "module"`: Node reads every `.js` file in it as an ES module.
 
 ### NPM Package Exports
 
@@ -191,13 +195,16 @@ The package.json includes multiple export paths:
 
 ```json
 {
-  "main": "./dist/tablixjs.cjs.js",
-  "module": "./dist/tablixjs.esm.js",
-  "browser": "./dist/tablixjs.umd.min.js",
+  "type": "module",
+  "main": "dist/tablixjs.cjs",
+  "module": "dist/tablixjs.esm.js",
+  "types": "dist/index.d.ts",
+  "unpkg": "dist/tablixjs.umd.min.js",
   "exports": {
     ".": {
+      "types": "./dist/index.d.ts",
       "import": "./dist/tablixjs.esm.js",
-      "require": "./dist/tablixjs.cjs.js",
+      "require": "./dist/tablixjs.cjs",
       "browser": "./dist/tablixjs.umd.min.js"
     },
     "./jquery": {
@@ -205,10 +212,13 @@ The package.json includes multiple export paths:
       "require": "./dist/tablix.jquery.js",
       "browser": "./dist/tablix.jquery.min.js"
     },
-    "./react": "./src/react/TableReact.jsx"
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
   }
 }
 ```
+
+`tablixjs/jquery` is a browser build: it registers the plugin on the global jQuery (`window.jQuery`) and sets `window.TablixJS`.
 
 ## Dependency Management
 
@@ -310,15 +320,15 @@ const table = new TablixJS.Table(element, options);
 
 **After:**
 ```javascript
-$(element).tablixjs(options);
-const table = $(element).data('tablixjs');
+$(element).tablixJS(options);
+const table = $(element).tablixJS('getInstance');
 ```
 
 ### From jQuery to Vanilla
 
 **Before:**
 ```javascript
-$('#table').tablixjs(options);
+$('#table').tablixJS(options);
 ```
 
 **After:**
@@ -359,13 +369,14 @@ import { Table } from 'tablixjs';
 
 ### TypeScript Issues
 
+The package has its own types (`dist/index.d.ts`), also for the jQuery plugin: with `@types/jquery` installed, `$('#table').tablixJS(...)` is typed once the package is imported.
+
 ```typescript
-// Add type definitions
-declare global {
-    interface JQuery {
-        tablixjs(options?: any): JQuery;
-    }
-}
+import Table, { TableOptions } from 'tablixjs';
+
+const options: TableOptions = { data: [], columns: [{ name: 'id', title: 'ID' }] };
+const table = new Table('#table', options);
+await table.ready;
 ```
 
 ## Summary

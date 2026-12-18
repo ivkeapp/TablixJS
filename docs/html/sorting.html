@@ -190,24 +190,24 @@ table.<span class="hljs-keyword">on</span>(<span class="hljs-string">'afterSort'
 </code></pre>
 <h2 id="server-side-sorting">Server-side Sorting</h2>
 <p>For large datasets, implement server-side sorting:</p>
-<pre><code class="lang-javascript"><span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> Table(<span class="hljs-string">'#myTable'</span>, {
-  columns: [...],
-  sorting: {
-    enabled: <span class="hljs-literal">true</span>,
-    mode: <span class="hljs-string">'server'</span>,
-    serverSortLoader: <span class="hljs-keyword">async</span> (<span class="hljs-keyword">params</span>) =&gt; {
-      <span class="hljs-comment">// params contains: { sorts, filters, page, pageSize }</span>
-      <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> fetch(<span class="hljs-string">'/api/data'</span>, {
-        method: <span class="hljs-string">'POST'</span>,
-        headers: { <span class="hljs-string">'Content-Type'</span>: <span class="hljs-string">'application/json'</span> },
-        body: JSON.stringify(<span class="hljs-keyword">params</span>)
+<pre><code class="lang-javascript"><span class="hljs-keyword">const</span> table = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Table</span>(<span class="hljs-string">&#x27;#myTable&#x27;</span>, {
+  <span class="hljs-attr">columns</span>: [...],
+  <span class="hljs-attr">sorting</span>: {
+    <span class="hljs-attr">enabled</span>: <span class="hljs-literal">true</span>,
+    <span class="hljs-attr">mode</span>: <span class="hljs-string">&#x27;server&#x27;</span>,
+    <span class="hljs-attr">serverSortLoader</span>: <span class="hljs-title function_">async</span> (params) =&gt; {
+      <span class="hljs-comment">// params contains: { page, pageSize, sort, filters, search }</span>
+      <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> <span class="hljs-title function_">fetch</span>(<span class="hljs-string">&#x27;/api/data&#x27;</span>, {
+        <span class="hljs-attr">method</span>: <span class="hljs-string">&#x27;POST&#x27;</span>,
+        <span class="hljs-attr">headers</span>: { <span class="hljs-string">&#x27;Content-Type&#x27;</span>: <span class="hljs-string">&#x27;application/json&#x27;</span> },
+        <span class="hljs-attr">body</span>: <span class="hljs-title class_">JSON</span>.<span class="hljs-title function_">stringify</span>(params)
       });
-
-      <span class="hljs-keyword">const</span> result = <span class="hljs-keyword">await</span> response.json();
-
+      
+      <span class="hljs-keyword">const</span> result = <span class="hljs-keyword">await</span> response.<span class="hljs-title function_">json</span>();
+      
       <span class="hljs-keyword">return</span> {
-        data: result.items,
-        totalRows: result.totalCount
+        <span class="hljs-attr">data</span>: result.<span class="hljs-property">items</span>,
+        <span class="hljs-attr">totalRows</span>: result.<span class="hljs-property">totalCount</span>
       };
     }
   }
@@ -215,15 +215,17 @@ table.<span class="hljs-keyword">on</span>(<span class="hljs-string">'afterSort'
 </code></pre>
 <h3 id="server-request-format">Server Request Format</h3>
 <pre><code class="lang-javascript">{
-  <span class="hljs-attribute">sorts</span>: [
-    { column: <span class="hljs-string">'name'</span>, direction: <span class="hljs-string">'asc'</span> },
-    { <span class="hljs-attribute">column</span>: <span class="hljs-string">'salary'</span>, direction: <span class="hljs-string">'desc'</span> }
-  ],
-  <span class="hljs-selector-tag">filters</span>: { <span class="hljs-attribute">department</span>: <span class="hljs-string">'Engineering'</span> },
-  <span class="hljs-selector-tag">page</span>: 1,
-  <span class="hljs-selector-tag">pageSize</span>: 10
+  <span class="hljs-attr">page</span>: <span class="hljs-number">1</span>,
+  <span class="hljs-attr">pageSize</span>: <span class="hljs-number">10</span>,
+  <span class="hljs-attr">sort</span>: { <span class="hljs-attr">column</span>: <span class="hljs-string">&#x27;name&#x27;</span>, <span class="hljs-attr">direction</span>: <span class="hljs-string">&#x27;asc&#x27;</span> },   <span class="hljs-comment">// {} when the table is not sorted</span>
+  <span class="hljs-attr">filters</span>: {                                     <span class="hljs-comment">// column filters, {} when there are none</span>
+    <span class="hljs-attr">department</span>: { <span class="hljs-attr">type</span>: <span class="hljs-string">&#x27;value&#x27;</span>, <span class="hljs-attr">values</span>: [<span class="hljs-string">&#x27;Engineering&#x27;</span>] }
+  },
+  <span class="hljs-attr">search</span>: <span class="hljs-string">&#x27;&#x27;</span>                                     <span class="hljs-comment">// global search term</span>
 }
 </code></pre>
+<p>The loader returns one page: <code>{ data: [...rows of this page], totalRows: number }</code>. The server pages the rows, also when <code>pagination.mode</code> is left at <code>&#39;client&#39;</code>.</p>
+<p>Every server loader (<code>serverSortLoader</code>, <code>serverFilterLoader</code>, <code>pagination.serverDataLoader</code>) gets the same parameters. The table uses <code>serverFilterLoader</code> while a filter is active, <code>serverSortLoader</code> while a sort is active, and <code>serverDataLoader</code> otherwise. When only one loader is set, it answers every request, including the first load.</p>
 <h2 id="user-interaction">User Interaction</h2>
 <h3 id="mouse-interactions">Mouse Interactions</h3>
 <ul>

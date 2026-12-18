@@ -1,0 +1,45 @@
+name: CI
+
+# Builds every push and pull request. Nothing is published here (see publish.yml).
+on:
+  push:
+    branches:
+      - '**'
+    tags-ignore:
+      - '**'
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build package
+        run: npm run build
+
+      - name: Check that package.json and src/version.js agree
+        run: |
+          PACKAGE_VERSION=$(node -p "require('./package.json').version")
+          SOURCE_VERSION=$(sed -n "s/.*version = '\(.*\)'.*/\1/p" src/version.js)
+          if [ "$PACKAGE_VERSION" != "$SOURCE_VERSION" ]; then
+            echo "::error::package.json ($PACKAGE_VERSION) and src/version.js ($SOURCE_VERSION) differ"
+            exit 1
+          fi
+
+      - name: Check the package contents
+        run: npm publish --dry-run

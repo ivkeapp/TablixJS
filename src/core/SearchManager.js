@@ -46,29 +46,45 @@ export default class SearchManager {
    * Bind search events to UI elements
    */
   bindEvents() {
-    const searchInput = this.table.container.querySelector('.tablix-search-input');
-    const searchClear = this.table.container.querySelector('.tablix-search-clear');
-
-    if (searchInput) {
+    // Controls at the top and the bottom each have a search input and clear button
+    this._searchInputs().forEach(searchInput => {
       // Ensure input value matches current search term
       if (this.currentSearchTerm && searchInput.value !== this.currentSearchTerm) {
         searchInput.value = this.currentSearchTerm;
       }
-      
+
       searchInput.addEventListener('input', this.handleSearchInput);
       searchInput.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           this.clearSearch().catch(error => console.error('TablixJS: clearing the search failed:', error));
         }
       });
-    }
+    });
 
-    if (searchClear) {
+    this._clearButtons().forEach(searchClear => {
       searchClear.addEventListener('click', this.handleSearchClear);
-    }
+    });
 
     // Update clear button visibility
     this.updateClearButtonVisibility();
+  }
+
+  /**
+   * The table's search inputs
+   * @private
+   * @returns {HTMLInputElement[]}
+   */
+  _searchInputs() {
+    return this.table.container ? Array.from(this.table.container.querySelectorAll('.tablix-search-input')) : [];
+  }
+
+  /**
+   * The table's search clear buttons
+   * @private
+   * @returns {HTMLElement[]}
+   */
+  _clearButtons() {
+    return this.table.container ? Array.from(this.table.container.querySelectorAll('.tablix-search-clear')) : [];
   }
 
   /**
@@ -77,7 +93,14 @@ export default class SearchManager {
    */
   handleSearchInput(event) {
     const searchTerm = event.target.value;
-    
+
+    // The other search input (controls at the top and the bottom) shows the same text
+    this._searchInputs().forEach(input => {
+      if (input !== event.target) {
+        input.value = searchTerm;
+      }
+    });
+
     // Clear existing timeout
     if (this.searchTimeout) {
       clearTimeout(this.searchTimeout);
@@ -108,10 +131,10 @@ export default class SearchManager {
   async performSearch(searchTerm) {
     const previousTerm = this.currentSearchTerm;
     
-    // Capture focus state before performing search
-    const searchInput = this.table.container.querySelector('.tablix-search-input');
-    const hadFocus = searchInput && document.activeElement === searchInput;
-    const cursorPosition = searchInput ? searchInput.selectionStart || 0 : 0;
+    // Capture focus state before performing search (which input, for top and bottom controls)
+    const focusedIndex = this._searchInputs().indexOf(document.activeElement);
+    const hadFocus = focusedIndex >= 0;
+    const cursorPosition = hadFocus ? document.activeElement.selectionStart || 0 : 0;
     
     // Trigger beforeSearch event with more detailed information
     const beforeSearchData = { 
@@ -144,7 +167,7 @@ export default class SearchManager {
     // Restore focus after table refresh if it had focus before
     if (hadFocus) {
       requestAnimationFrame(() => {
-        const newSearchInput = this.table.container.querySelector('.tablix-search-input');
+        const newSearchInput = this._searchInputs()[focusedIndex];
         if (newSearchInput) {
           newSearchInput.focus();
           if (cursorPosition > 0 && cursorPosition <= newSearchInput.value.length) {
@@ -256,10 +279,9 @@ export default class SearchManager {
    * Update clear button visibility
    */
   updateClearButtonVisibility() {
-    const searchClear = this.table.container.querySelector('.tablix-search-clear');
-    if (searchClear) {
+    this._clearButtons().forEach(searchClear => {
       searchClear.style.display = this.currentSearchTerm ? 'block' : 'none';
-    }
+    });
   }
 
   /**
@@ -267,10 +289,11 @@ export default class SearchManager {
    * @param {string} value - Value to set
    */
   updateInputValue(value) {
-    const searchInput = this.table.container.querySelector('.tablix-search-input');
-    if (searchInput && searchInput.value !== value) {
-      searchInput.value = value;
-    }
+    this._searchInputs().forEach(searchInput => {
+      if (searchInput.value !== value) {
+        searchInput.value = value;
+      }
+    });
   }
 
   /**
@@ -335,10 +358,10 @@ export default class SearchManager {
     
     // Update placeholder if it changed
     if (newOptions.placeholder && newOptions.placeholder !== oldOptions.placeholder) {
-      const searchInput = this.table.container.querySelector('.tablix-search-input');
-      if (searchInput) {
+      this._searchInputs().forEach(searchInput => {
         searchInput.placeholder = this.options.placeholder;
-      }
+        searchInput.setAttribute('aria-label', this.options.placeholder);
+      });
     }
     
     // If minLength changed and we have an active search, re-evaluate
@@ -363,15 +386,12 @@ export default class SearchManager {
       clearTimeout(this.searchTimeout);
     }
 
-    const searchInput = this.table.container.querySelector('.tablix-search-input');
-    const searchClear = this.table.container.querySelector('.tablix-search-clear');
-
-    if (searchInput) {
+    this._searchInputs().forEach(searchInput => {
       searchInput.removeEventListener('input', this.handleSearchInput);
-    }
+    });
 
-    if (searchClear) {
+    this._clearButtons().forEach(searchClear => {
       searchClear.removeEventListener('click', this.handleSearchClear);
-    }
+    });
   }
 }

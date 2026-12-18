@@ -29,12 +29,12 @@ The wrapper enhances npm publishing without breaking existing functionality:
 **Package.json Structure:**
 ```json
 {
-  "main": "./dist/tablixjs.cjs.js",           // Core library (default)
+  "main": "./dist/tablixjs.cjs",              // Core library (default)
   "module": "./dist/tablixjs.esm.js",         // Core library (ESM)
   "exports": {
     ".": {                                     // Core library entry
       "import": "./dist/tablixjs.esm.js",
-      "require": "./dist/tablixjs.cjs.js",
+      "require": "./dist/tablixjs.cjs",
       "browser": "./dist/tablixjs.umd.min.js"
     },
     "./jquery": {                              // jQuery wrapper entry
@@ -84,7 +84,7 @@ import { Table } from 'tablixjs';
 
 // With jQuery wrapper
 import 'tablixjs/jquery';
-$('#table').tablixjs(options);
+$('#table').tablixJS(options);
 ```
 
 **Option 2: CDN/Direct File Loading**
@@ -109,44 +109,34 @@ import { Table } from 'tablixjs';
 const table1 = new Table(element1, options);
 
 // Use jQuery via CDN
-$('#table2').tablixjs(options);
+$('#table2').tablixJS(options);
 ```
 
 ## Is there a check if jQuery is loaded?
 
 ### Robust Dependency Detection ✅
 
-**Runtime Checks in Every jQuery File:**
+**One plugin source, several entry points:**
 
-**1. Standalone Plugin (`tablix-jquery-plugin.js`):**
+The plugin itself is in `src/jquery/plugin.js`. It exports `findJQuery()` (a global `jQuery`/`$`, or `require('jquery')` where `require` exists) and `installTablixJQuery($, Table)`, which registers `$.fn.tablixJS`. The entry points only find jQuery and the Table class:
+
+| Entry | Build | What it does |
+|-------|-------|--------------|
+| `src/jquery/index.js` | `tablix.jquery.js` | Contains TablixJS, sets `window.TablixJS`, registers the plugin when jQuery is found |
+| `src/jquery/plugin-standalone.js` | `tablix-jquery-plugin.js` | Uses the TablixJS already on the page (`window.TablixJS`) and registers the plugin |
+| `src/jquery/tablixjs-jquery.js` | (source only) | ES module version of the standalone plugin, for pages that import the sources |
+
 ```javascript
-// Multi-environment jQuery detection
-const $ = (typeof window !== 'undefined' && (window.jQuery || window.$)) ||
-          (typeof global !== 'undefined' && (global.jQuery || global.$));
-
-// TablixJS detection
-const TablixJS = (typeof window !== 'undefined' && window.TablixJS) ||
-                 (typeof global !== 'undefined' && global.TablixJS);
-
-// Only register if both are available
-if ($ && $.fn && TablixJS) {
-    $.fn.tablixjs = function(options) { /* ... */ };
+// src/jquery/index.js (bundle)
+const $ = findJQuery();
+if ($) {
+  installTablixJQuery($, Table);
 } else {
-    console.warn('TablixJS jQuery plugin requires both jQuery and TablixJS to be loaded');
+  console.warn('TablixJS jQuery wrapper: jQuery is not available. The wrapper will not be registered.');
 }
 ```
 
-**2. Bundled Version (`tablix.jquery.js`):**
-```javascript
-// Check for jQuery availability
-if (typeof window !== 'undefined' && window.jQuery) {
-    // Register jQuery plugin
-    window.jQuery.fn.tablixjs = function(options) { /* ... */ };
-} else if (typeof $ !== 'undefined' && $.fn) {
-    // Alternative jQuery reference
-    $.fn.tablixjs = function(options) { /* ... */ };
-}
-```
+Loading both the bundle and the standalone plugin is safe: the second registration keeps the tables and `$.fn.tablixJS.defaults` of the first, so `$.fn.tablixJS.destroyAll()` still finds every table.
 
 **Graceful Degradation:**
 - ✅ No errors if jQuery is missing

@@ -16,9 +16,14 @@ import { frenchTranslations } from '../locales/fr.js';
 import { spanishTranslations } from '../locales/es.js';
 import { serbianTranslations } from '../locales/sr.js';
 
+// Numbers the tables on the page, so element ids stay unique with several tables
+let tableCount = 0;
+
 export default class Table {
   constructor(container, options = {}) {
     this.container = typeof container === 'string' ? document.querySelector(container) : container;
+    // Prefix for the ids of this table's elements (labels need ids)
+    this._uid = `tablix-${++tableCount}`;
     // Nested option groups are merged with their defaults, so passing
     // { controls: { position: 'bottom' } } keeps the other control defaults
     this.options = mergeOptions({
@@ -240,6 +245,33 @@ export default class Table {
   }
 
   /**
+   * Choose the server loader for a request. Every loader gets the full params (page, sort,
+   * filters, search), so any of them can answer any request.
+   * Priority: serverFilterLoader while a filter is active, serverSortLoader while a sort is
+   * active, otherwise serverDataLoader; without one, whichever loader is configured.
+   * @param {Object} params - Server params
+   * @returns {Function|null}
+   * @private
+   */
+  _pickServerLoader(params) {
+    const { filtering, sorting, pagination } = this.options;
+    const filterLoader = filtering && filtering.mode === 'server' && typeof filtering.serverFilterLoader === 'function'
+      ? filtering.serverFilterLoader : null;
+    const sortLoader = sorting && sorting.mode === 'server' && typeof sorting.serverSortLoader === 'function'
+      ? sorting.serverSortLoader : null;
+    const dataLoader = pagination && typeof pagination.serverDataLoader === 'function'
+      ? pagination.serverDataLoader : null;
+
+    if (filterLoader && params.filters && Object.keys(params.filters).length > 0) {
+      return filterLoader;
+    }
+    if (sortLoader && params.sort && params.sort.column) {
+      return sortLoader;
+    }
+    return dataLoader || filterLoader || sortLoader;
+  }
+
+  /**
    * Unified server data loading
    * Ensures only one request is made with all current state (pagination, sort, filter, search)
    * @private
@@ -261,29 +293,11 @@ export default class Table {
     this.eventManager.trigger('beforeServerLoad', params);
 
     try {
-      let result;
-
-      // Determine which loader to use based on the operation
-      // Priority: serverFilterLoader > serverSortLoader > serverDataLoader
-      if (this.options.filtering && 
-          this.options.filtering.mode === 'server' && 
-          this.options.filtering.serverFilterLoader &&
-          Object.keys(params.filters).length > 0) {
-        // Use filter loader if filters are active
-        result = await this.options.filtering.serverFilterLoader(params);
-      } else if (this.options.sorting && 
-                 this.options.sorting.mode === 'server' && 
-                 this.options.sorting.serverSortLoader &&
-                 params.sort && params.sort.column) {
-        // Use sort loader if sort is active and no filters
-        result = await this.options.sorting.serverSortLoader(params);
-      } else if (this.options.pagination && 
-                 this.options.pagination.serverDataLoader) {
-        // Fall back to pagination loader
-        result = await this.options.pagination.serverDataLoader(params);
-      } else {
+      const loader = this._pickServerLoader(params);
+      if (!loader) {
         throw new Error('No server data loader configured for server-side operations');
       }
+      const result = await loader(params);
 
       if (this._isStaleRequest(requestId)) {
         return null;

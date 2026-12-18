@@ -19,28 +19,28 @@
 <h3 id="npm-publishing-compatibility-">NPM Publishing Compatibility ✅</h3>
 <p>The wrapper enhances npm publishing without breaking existing functionality:</p>
 <p><strong>Package.json Structure:</strong></p>
-<pre><code class="lang-json">{
-  <span class="hljs-string">"main"</span>: <span class="hljs-string">"./dist/tablixjs.cjs.js"</span>,           // Core library (<span class="hljs-name">default</span>)
-  <span class="hljs-string">"module"</span>: <span class="hljs-string">"./dist/tablixjs.esm.js"</span>,         // Core library (<span class="hljs-name">ESM</span>)
-  <span class="hljs-string">"exports"</span>: {
-    <span class="hljs-string">"."</span>: {                                     // Core library entry
-      <span class="hljs-string">"import"</span>: <span class="hljs-string">"./dist/tablixjs.esm.js"</span>,
-      <span class="hljs-string">"require"</span>: <span class="hljs-string">"./dist/tablixjs.cjs.js"</span>,
-      <span class="hljs-string">"browser"</span>: <span class="hljs-string">"./dist/tablixjs.umd.min.js"</span>
-    },
-    <span class="hljs-string">"./jquery"</span>: {                              // jQuery wrapper entry
-      <span class="hljs-string">"import"</span>: <span class="hljs-string">"./dist/tablix.jquery.js"</span>,
-      <span class="hljs-string">"require"</span>: <span class="hljs-string">"./dist/tablix.jquery.js"</span>, 
-      <span class="hljs-string">"browser"</span>: <span class="hljs-string">"./dist/tablix.jquery.min.js"</span>
-    }
-  },
-  <span class="hljs-string">"peerDependencies"</span>: {
-    <span class="hljs-string">"jquery"</span>: <span class="hljs-string">"&gt;=3.0.0"</span>                       // Optional peer dependency
-  },
-  <span class="hljs-string">"peerDependenciesMeta"</span>: {
-    <span class="hljs-string">"jquery"</span>: { <span class="hljs-string">"optional"</span>: <span class="hljs-literal">true</span> }            // Marked as optional
-  }
-}
+<pre><code class="lang-json"><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">&quot;main&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;./dist/tablixjs.cjs&quot;</span><span class="hljs-punctuation">,</span>              <span class="hljs-comment">// Core library (default)</span>
+  <span class="hljs-attr">&quot;module&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;./dist/tablixjs.esm.js&quot;</span><span class="hljs-punctuation">,</span>         <span class="hljs-comment">// Core library (ESM)</span>
+  <span class="hljs-attr">&quot;exports&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">&quot;.&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>                                     <span class="hljs-comment">// Core library entry</span>
+      <span class="hljs-attr">&quot;import&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;./dist/tablixjs.esm.js&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;require&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;./dist/tablixjs.cjs&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;browser&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;./dist/tablixjs.umd.min.js&quot;</span>
+    <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;./jquery&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>                              <span class="hljs-comment">// jQuery wrapper entry</span>
+      <span class="hljs-attr">&quot;import&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;./dist/tablix.jquery.js&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;require&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;./dist/tablix.jquery.js&quot;</span><span class="hljs-punctuation">,</span> 
+      <span class="hljs-attr">&quot;browser&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;./dist/tablix.jquery.min.js&quot;</span>
+    <span class="hljs-punctuation">}</span>
+  <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;peerDependencies&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">&quot;jquery&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;&gt;=3.0.0&quot;</span>                       <span class="hljs-comment">// Optional peer dependency</span>
+  <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;peerDependenciesMeta&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">&quot;jquery&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;optional&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-literal"><span class="hljs-keyword">true</span></span> <span class="hljs-punctuation">}</span>            <span class="hljs-comment">// Marked as optional</span>
+  <span class="hljs-punctuation">}</span>
+<span class="hljs-punctuation">}</span>
 </code></pre>
 <h2 id="will-it-make-a-difference-should-it-be-available-">Will it make a difference? Should it be available?</h2>
 <h3 id="impact-assessment-zero-breaking-changes-">Impact Assessment: <strong>ZERO BREAKING CHANGES</strong> ✅</h3>
@@ -68,62 +68,70 @@
 <h3 id="multiple-loading-scenarios-supported-">Multiple Loading Scenarios Supported ✅</h3>
 <p><strong>Option 1: NPM with Selective Imports</strong></p>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Vanilla only (zero deps)</span>
-import { <span class="hljs-keyword">Table</span> } from <span class="hljs-comment">'tablixjs'</span>;
+<span class="hljs-keyword">import</span> { <span class="hljs-title class_">Table</span> } <span class="hljs-keyword">from</span> <span class="hljs-string">&#x27;tablixjs&#x27;</span>;
 
 <span class="hljs-comment">// With jQuery wrapper</span>
-import <span class="hljs-string">'tablixjs/jquery'</span>;
-<span class="hljs-symbol">$</span>(<span class="hljs-string">'#table'</span>).tablixjs(<span class="hljs-keyword">options</span>);
+<span class="hljs-keyword">import</span> <span class="hljs-string">&#x27;tablixjs/jquery&#x27;</span>;
+$(<span class="hljs-string">&#x27;#table&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(options);
 </code></pre>
 <p><strong>Option 2: CDN/Direct File Loading</strong></p>
 <pre><code class="lang-html"><span class="hljs-comment">&lt;!-- Vanilla only --&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"tablixjs.umd.min.js"</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">&quot;tablixjs.umd.min.js&quot;</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
 
 <span class="hljs-comment">&lt;!-- OR bundled with jQuery --&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"jquery.min.js"</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"tablix.jquery.min.js"</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">&quot;jquery.min.js&quot;</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">&quot;tablix.jquery.min.js&quot;</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
 
 <span class="hljs-comment">&lt;!-- OR modular loading --&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"jquery.min.js"</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"tablixjs.umd.min.js"</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
-<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">"tablix-jquery-plugin.min.js"</span>&gt;</span><span class="undefined"></span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">&quot;jquery.min.js&quot;</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">&quot;tablixjs.umd.min.js&quot;</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+<span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">src</span>=<span class="hljs-string">&quot;tablix-jquery-plugin.min.js&quot;</span>&gt;</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
 </code></pre>
 <p><strong>Option 3: Mix and Match</strong></p>
 <pre><code class="lang-javascript"><span class="hljs-comment">// Use vanilla TablixJS via npm</span>
-import { <span class="hljs-keyword">Table</span> } from <span class="hljs-comment">'tablixjs'</span>;
-const table1 = new <span class="hljs-keyword">Table</span>(element1, options);
+<span class="hljs-keyword">import</span> { <span class="hljs-title class_">Table</span> } <span class="hljs-keyword">from</span> <span class="hljs-string">&#x27;tablixjs&#x27;</span>;
+<span class="hljs-keyword">const</span> table1 = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Table</span>(element1, options);
 
 <span class="hljs-comment">// Use jQuery via CDN</span>
-$(<span class="hljs-string">'#table2'</span>).tablixjs(options);
+$(<span class="hljs-string">&#x27;#table2&#x27;</span>).<span class="hljs-title function_">tablixJS</span>(options);
 </code></pre>
 <h2 id="is-there-a-check-if-jquery-is-loaded-">Is there a check if jQuery is loaded?</h2>
 <h3 id="robust-dependency-detection-">Robust Dependency Detection ✅</h3>
-<p><strong>Runtime Checks in Every jQuery File:</strong></p>
-<p><strong>1. Standalone Plugin (<code>tablix-jquery-plugin.js</code>):</strong></p>
-<pre><code class="lang-javascript"><span class="hljs-comment">// Multi-environment jQuery detection</span>
-<span class="hljs-keyword">const</span> $ = (<span class="hljs-keyword">typeof</span> <span class="hljs-built_in">window</span> !== <span class="hljs-string">'undefined'</span> &amp;&amp; (<span class="hljs-built_in">window</span>.jQuery || <span class="hljs-built_in">window</span>.$)) ||
-          (<span class="hljs-keyword">typeof</span> global !== <span class="hljs-string">'undefined'</span> &amp;&amp; (global.jQuery || global.$));
-
-<span class="hljs-comment">// TablixJS detection</span>
-<span class="hljs-keyword">const</span> TablixJS = (<span class="hljs-keyword">typeof</span> <span class="hljs-built_in">window</span> !== <span class="hljs-string">'undefined'</span> &amp;&amp; <span class="hljs-built_in">window</span>.TablixJS) ||
-                 (<span class="hljs-keyword">typeof</span> global !== <span class="hljs-string">'undefined'</span> &amp;&amp; global.TablixJS);
-
-<span class="hljs-comment">// Only register if both are available</span>
-<span class="hljs-keyword">if</span> ($ &amp;&amp; $.fn &amp;&amp; TablixJS) {
-    $.fn.tablixjs = <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">options</span>) </span>{ <span class="hljs-comment">/* ... */</span> };
+<p><strong>One plugin source, several entry points:</strong></p>
+<p>The plugin itself is in <code>src/jquery/plugin.js</code>. It exports <code>findJQuery()</code> (a global <code>jQuery</code>/<code>$</code>, or <code>require(&#39;jquery&#39;)</code> where <code>require</code> exists) and <code>installTablixJQuery($, Table)</code>, which registers <code>$.fn.tablixJS</code>. The entry points only find jQuery and the Table class:</p>
+<table>
+<thead>
+<tr>
+<th>Entry</th>
+<th>Build</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>src/jquery/index.js</code></td>
+<td><code>tablix.jquery.js</code></td>
+<td>Contains TablixJS, sets <code>window.TablixJS</code>, registers the plugin when jQuery is found</td>
+</tr>
+<tr>
+<td><code>src/jquery/plugin-standalone.js</code></td>
+<td><code>tablix-jquery-plugin.js</code></td>
+<td>Uses the TablixJS already on the page (<code>window.TablixJS</code>) and registers the plugin</td>
+</tr>
+<tr>
+<td><code>src/jquery/tablixjs-jquery.js</code></td>
+<td>(source only)</td>
+<td>ES module version of the standalone plugin, for pages that import the sources</td>
+</tr>
+</tbody></table>
+<pre><code class="lang-javascript"><span class="hljs-comment">// src/jquery/index.js (bundle)</span>
+<span class="hljs-keyword">const</span> $ = <span class="hljs-title function_">findJQuery</span>();
+<span class="hljs-keyword">if</span> ($) {
+  <span class="hljs-title function_">installTablixJQuery</span>($, <span class="hljs-title class_">Table</span>);
 } <span class="hljs-keyword">else</span> {
-    <span class="hljs-built_in">console</span>.warn(<span class="hljs-string">'TablixJS jQuery plugin requires both jQuery and TablixJS to be loaded'</span>);
+  <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">warn</span>(<span class="hljs-string">&#x27;TablixJS jQuery wrapper: jQuery is not available. The wrapper will not be registered.&#x27;</span>);
 }
 </code></pre>
-<p><strong>2. Bundled Version (<code>tablix.jquery.js</code>):</strong></p>
-<pre><code class="lang-javascript"><span class="hljs-comment">// Check for jQuery availability</span>
-<span class="hljs-keyword">if</span> (<span class="hljs-keyword">typeof</span> <span class="hljs-built_in">window</span> !== <span class="hljs-string">'undefined'</span> &amp;&amp; <span class="hljs-built_in">window</span>.jQuery) {
-    <span class="hljs-comment">// Register jQuery plugin</span>
-    <span class="hljs-built_in">window</span>.jQuery.fn.tablixjs = <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">options</span>) </span>{ <span class="hljs-comment">/* ... */</span> };
-} <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (<span class="hljs-keyword">typeof</span> $ !== <span class="hljs-string">'undefined'</span> &amp;&amp; $.fn) {
-    <span class="hljs-comment">// Alternative jQuery reference</span>
-    $.fn.tablixjs = <span class="hljs-function"><span class="hljs-keyword">function</span>(<span class="hljs-params">options</span>) </span>{ <span class="hljs-comment">/* ... */</span> };
-}
-</code></pre>
+<p>Loading both the bundle and the standalone plugin is safe: the second registration keeps the tables and <code>$.fn.tablixJS.defaults</code> of the first, so <code>$.fn.tablixJS.destroyAll()</code> still finds every table.</p>
 <p><strong>Graceful Degradation:</strong></p>
 <ul>
 <li>✅ No errors if jQuery is missing</li>

@@ -1,5 +1,7 @@
 # TablixJS jQuery Bundle Constructor Error Fix
 
+> **Historical note.** This page describes an earlier fix. The files it names (`src/jquery/tablixjs-jquery-bundled.js` and `initializeJQueryWrapper()`) no longer exist. The jQuery plugin now has one source, `src/jquery/plugin.js`: every entry point passes the Table class to `installTablixJQuery($, Table)`, so the bundle never depends on `window.TablixJS` being set first. See [jQuery Wrapper](jquery-wrapper.md) for the current API.
+
 ## Problem Summary
 
 The jQuery bundled version (`tablix.jquery.js`) was experiencing a constructor error where users got:

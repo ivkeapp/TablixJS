@@ -40,10 +40,21 @@ export default class PaginationManager {
   }
 
   /**
+   * Whether the rows are paged in the browser. When the table loads from the server
+   * (pagination, sorting or filtering in server mode), the server sends one page at a time
+   * and its totalRows counts the rows.
+   * @returns {boolean}
+   */
+  isClientMode() {
+    const serverTable = !!(this.table && typeof this.table._isServerMode === 'function' && this.table._isServerMode());
+    return this.options.mode === 'client' && !serverTable;
+  }
+
+  /**
    * Update pagination information based on current data
    */
   updatePaginationInfo(totalRows = null) {
-    if (this.options.mode === 'client') {
+    if (this.isClientMode()) {
       // For client-side pagination, calculate from filtered data
       this.totalRows = this.table.dataManager.filteredData.length;
     } else {
@@ -70,7 +81,7 @@ export default class PaginationManager {
    * For server-side: return cached data or trigger load
    */
   async getPageData() {
-    if (this.options.mode === 'client') {
+    if (this.isClientMode()) {
       return this.getClientPageData();
     } else {
       return await this.getServerPageData();
@@ -96,7 +107,7 @@ export default class PaginationManager {
    * Returns the data that is currently displayed on the page
    */
   getCurrentPageData() {
-    if (this.options.mode === 'client') {
+    if (this.isClientMode()) {
       return this.getClientPageData();
     } else {
       // For server-side pagination, return the currently cached data

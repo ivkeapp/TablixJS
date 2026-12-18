@@ -15,14 +15,16 @@ export default class Renderer {
     const virtualRows = this.table._isVirtualScrolling();
 
     // Preserve search input value and focus state before re-rendering
+    // (controls at the top and the bottom each have a search input)
     let preservedSearchValue = '';
-    let searchInputHadFocus = false;
+    let focusedSearchIndex = -1;
     let cursorPosition = 0;
-    const existingSearchInput = this.table.container.querySelector('.tablix-search-input');
-    if (existingSearchInput) {
-      preservedSearchValue = existingSearchInput.value;
-      searchInputHadFocus = document.activeElement === existingSearchInput;
-      cursorPosition = existingSearchInput.selectionStart || 0;
+    const existingSearchInputs = Array.from(this.table.container.querySelectorAll('.tablix-search-input'));
+    if (existingSearchInputs.length) {
+      focusedSearchIndex = existingSearchInputs.indexOf(document.activeElement);
+      const source = existingSearchInputs[Math.max(focusedSearchIndex, 0)];
+      preservedSearchValue = source.value;
+      cursorPosition = source.selectionStart || 0;
     }
 
     // Determine selection attributes
@@ -96,7 +98,7 @@ export default class Renderer {
       data.forEach((row, index) => {
         // Calculate global row index for pagination
         let globalIndex = index;
-        if (this.table.paginationManager && this.table.paginationManager.options.mode === 'client') {
+        if (this.table.paginationManager && this.table.paginationManager.isClientMode()) {
           const currentPage = this.table.paginationManager.currentPage;
           const pageSize = this.table.paginationManager.pageSize;
           globalIndex = (currentPage - 1) * pageSize + index;
@@ -153,10 +155,9 @@ export default class Renderer {
     
     // Restore search input value immediately after DOM update
     if (preservedSearchValue) {
-      const newSearchInput = this.table.container.querySelector('.tablix-search-input');
-      if (newSearchInput) {
-        newSearchInput.value = preservedSearchValue;
-      }
+      this.table.container.querySelectorAll('.tablix-search-input').forEach(input => {
+        input.value = preservedSearchValue;
+      });
     }
     
     // Render pagination controls if pagination is enabled
@@ -189,8 +190,8 @@ export default class Renderer {
     }
 
     // Restore focus AFTER all event binding is complete
-    if (searchInputHadFocus) {
-      const newSearchInput = this.table.container.querySelector('.tablix-search-input');
+    if (focusedSearchIndex >= 0) {
+      const newSearchInput = this.table.container.querySelectorAll('.tablix-search-input')[focusedSearchIndex];
       if (newSearchInput) {
         // Use requestAnimationFrame to ensure focus happens after all DOM operations
         requestAnimationFrame(() => {
@@ -396,9 +397,11 @@ export default class Renderer {
       const pageSizeOptions = this.table.paginationManager.options.pageSizeOptions;
       const currentPageSize = this.table.paginationManager.pageSize;
       
+      // Controls can be at the top and the bottom, and a page can have several tables
+      const pageSizeId = `${this.table._uid}-page-size-${position}`;
       html += '<div class="tablix-control-group tablix-page-size-group">';
-      html += `<label for="tablix-page-size-select">${this.table.t('general.show')}:</label>`;
-      html += '<select class="tablix-page-size-select" id="tablix-page-size-select">';
+      html += `<label for="${pageSizeId}">${this.table.t('general.show')}:</label>`;
+      html += `<select class="tablix-page-size-select" id="${pageSizeId}">`;
       pageSizeOptions.forEach(size => {
         const selected = size === currentPageSize ? ' selected' : '';
         html += `<option value="${size}"${selected}>${size}</option>`;
@@ -433,10 +436,11 @@ export default class Renderer {
       const placeholderText = searchOptions.placeholder || this.table.t('search.placeholder');
       
       html += '<div class="tablix-control-group tablix-search-group">';
-      html += `<input type="text" 
-                      class="tablix-search-input" 
-                      id="tablix-search-input" 
+      html += `<input type="text"
+                      class="tablix-search-input"
+                      id="${this.table._uid}-search-${position}"
                       name="table-search"
+                      aria-label="${this.escapeHtml(placeholderText)}"
                       placeholder="${this.escapeHtml(placeholderText)}" />`;
       html += `<button type="button" class="tablix-btn tablix-search-clear" title="${this.table.t('search.clear')}" style="display: none;">✕</button>`;
       html += '</div>';
@@ -456,9 +460,8 @@ export default class Renderer {
     const wrapper = this.table.container.querySelector('.tablix-wrapper');
     if (!wrapper) return;
 
-    // Page size selector
-    const pageSizeSelect = wrapper.querySelector('.tablix-page-size-select');
-    if (pageSizeSelect) {
+    // Page size selectors of the controls (top and bottom); the pagination bar binds its own
+    wrapper.querySelectorAll('.tablix-controls .tablix-page-size-select').forEach(pageSizeSelect => {
       pageSizeSelect.addEventListener('change', async (e) => {
         try {
           const newPageSize = parseInt(e.target.value);
@@ -467,7 +470,7 @@ export default class Renderer {
           console.error('Failed to change page size:', error);
         }
       });
-    }
+    });
 
     // Control buttons
     wrapper.addEventListener('click', async (e) => {
@@ -626,7 +629,7 @@ export default class Renderer {
 
       // Convert global index to local index for current page data
       let localRowIndex = globalRowIndex;
-      if (this.table.paginationManager && this.table.paginationManager.options.mode === 'client') {
+      if (this.table.paginationManager && this.table.paginationManager.isClientMode()) {
         const currentPage = this.table.paginationManager.currentPage;
         const pageSize = this.table.paginationManager.pageSize;
         localRowIndex = globalRowIndex - (currentPage - 1) * pageSize;

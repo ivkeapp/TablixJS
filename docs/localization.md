@@ -35,7 +35,7 @@ Out of the box, TablixJS includes:
 - **English (en)** - Default fallback language
 - **French (fr)** - Complete translation pack
 - **Spanish (es)** - Complete translation pack  
-- **Serbian (sr)** - Complete translation pack
+- **Serbian (sr)** - Complete translation pack (Latin script; numbers and dates are formatted with the `sr-Latn-RS` locale)
 
 Additional languages can be added by providing translation objects. Common languages are automatically loaded when needed.
 
@@ -133,14 +133,14 @@ table.t('pagination.showingRecords', {
 
 #### `setLanguage(language)`
 
-Set the current language and re-render the table.
+Set the current language and re-render the table. Returns a Promise that resolves when the table is rendered in the new language. In server mode the rows already loaded are rendered again: no request is sent.
 
 **Parameters:**
 - `language` (string): Language code (e.g., 'fr', 'es')
 
 **Example:**
 ```javascript
-table.setLanguage('fr');
+await table.setLanguage('fr');
 ```
 
 #### `addLanguagePack(language, translations, setAsCurrent = false)`
@@ -298,8 +298,13 @@ All translation keys follow a hierarchical structure:
     'filter.apply': 'Apply',
     'filter.clear': 'Clear', 
     'filter.cancel': 'Cancel',
+    'filter.none': 'None',
     'filter.contains': 'Contains',
-    'filter.equals': 'Equals',
+    'filter.notContains': 'Does not contain',
+    'filter.startsWith': 'Begins with',
+    'filter.endsWith': 'Ends with',
+    'filter.equals': 'Is equal to',
+    'filter.notEquals': 'Is not equal to',
     
     // Controls
     'controls.refresh': 'Refresh data',

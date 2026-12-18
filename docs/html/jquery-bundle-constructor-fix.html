@@ -1,4 +1,7 @@
 <h1 id="tablixjs-jquery-bundle-constructor-error-fix">TablixJS jQuery Bundle Constructor Error Fix</h1>
+<blockquote>
+<p><strong>Historical note.</strong> This page describes an earlier fix. The files it names (<code>src/jquery/tablixjs-jquery-bundled.js</code> and <code>initializeJQueryWrapper()</code>) no longer exist. The jQuery plugin now has one source, <code>src/jquery/plugin.js</code>: every entry point passes the Table class to <code>installTablixJQuery($, Table)</code>, so the bundle never depends on <code>window.TablixJS</code> being set first. See <a href="jquery-wrapper.md">jQuery Wrapper</a> for the current API.</p>
+</blockquote>
 <h2 id="problem-summary">Problem Summary</h2>
 <p>The jQuery bundled version (<code>tablix.jquery.js</code>) was experiencing a constructor error where users got:</p>
 <pre><code>TypeError: TablixJS.Table <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> a <span class="hljs-function"><span class="hljs-keyword">constructor</span></span>

@@ -100,18 +100,17 @@ export default class SelectionManager {
 
     const rowId = this.getRowId(rowData);
 
-    // Fire beforeSelect event
-    const beforeSelectEvent = {
+    // Fire beforeSelect event: a listener can cancel the selection
+    const allowed = this._fireBeforeSelect({
       rowData,
       rowId,
       currentSelection: Array.from(this.selectedRows),
       isCtrlClick: originalEvent && (originalEvent.ctrlKey || originalEvent.metaKey),
       isShiftClick: originalEvent && originalEvent.shiftKey,
       isDragSelection: false
-    };
-    
-    if (this.table && this.table.eventManager) {
-      this.table.eventManager.trigger('beforeSelect', beforeSelectEvent);
+    });
+    if (!allowed) {
+      return;
     }
 
     if (this.options.mode === 'single') {
@@ -275,7 +274,9 @@ export default class SelectionManager {
       if (!this.dragSelection.isDragging && 
           (deltaX > this.dragSelection.dragThreshold || deltaY > this.dragSelection.dragThreshold)) {
         this.dragSelection.isDragging = true;
-        this.startDragSelection();
+        if (!this.startDragSelection()) {
+          return;
+        }
       }
 
       if (this.dragSelection.isDragging) {
@@ -305,35 +306,60 @@ export default class SelectionManager {
 
   /**
    * Start drag selection
+   * @returns {boolean} false when the drag does not start (a beforeSelect listener cancelled it)
    */
   startDragSelection() {
     if (!this.table || !this.table.container) {
       console.warn('SelectionManager: Cannot start drag selection - table not available');
-      return;
-    }
-    
-    // Add drag selection class to table for styling
-    const tableWrapper = this.table.container.querySelector('.tablix-wrapper');
-    if (tableWrapper) {
-      tableWrapper.classList.add('tablix-drag-selecting');
+      this.resetDragSelection();
+      return false;
     }
 
-    // Fire beforeSelect event for drag start
+    // Fire beforeSelect event for drag start: a listener can cancel the drag
     const fullData = this.getFullData();
     if (this.dragSelection.startRowIndex < fullData.length) {
-      const startRowData = fullData[this.dragSelection.startRowIndex];
-      const beforeSelectEvent = {
-        rowData: startRowData,
+      const allowed = this._fireBeforeSelect({
+        rowData: fullData[this.dragSelection.startRowIndex],
         rowId: this.dragSelection.startRowId,
         currentSelection: Array.from(this.selectedRows),
         isCtrlClick: false,
         isShiftClick: false,
         isDragSelection: true,
         dragStart: true
-      };
-      
-      this.table.eventManager.trigger('beforeSelect', beforeSelectEvent);
+      });
+      if (!allowed) {
+        this.resetDragSelection();
+        return false;
+      }
     }
+
+    // Add drag selection class to table for styling
+    const tableWrapper = this.table.container.querySelector('.tablix-wrapper');
+    if (tableWrapper) {
+      tableWrapper.classList.add('tablix-drag-selecting');
+    }
+    return true;
+  }
+
+  /**
+   * Fire beforeSelect. A listener cancels the selection with event.preventDefault(),
+   * or by throwing an error (the older way, which also logs the error).
+   * @param {Object} payload - Event data
+   * @returns {boolean} true when the selection may go ahead
+   * @private
+   */
+  _fireBeforeSelect(payload) {
+    if (!this.table || !this.table.eventManager) {
+      return true;
+    }
+    const event = Object.assign(payload, {
+      defaultPrevented: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      }
+    });
+    const completed = this.table.eventManager.trigger('beforeSelect', event);
+    return completed !== false && !event.defaultPrevented;
   }
 
   /**

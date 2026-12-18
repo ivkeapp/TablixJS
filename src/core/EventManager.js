@@ -33,11 +33,13 @@ export default class EventManager {
    * Call every listener of an event.
    * A listener that throws (or returns a rejected promise) is logged and does not
    * stop the other listeners or the table operation that triggered the event.
+   * @returns {boolean} false when a listener threw, true otherwise
    */
   trigger(event, payload) {
     const listeners = this.events[event];
-    if (!listeners || listeners.length === 0) return;
+    if (!listeners || listeners.length === 0) return true;
 
+    let completed = true;
     // Copy, so a listener that calls on()/off() does not change this loop
     listeners.slice().forEach(callback => {
       try {
@@ -46,9 +48,11 @@ export default class EventManager {
           result.then(undefined, error => this._reportListenerError(event, error));
         }
       } catch (error) {
+        completed = false;
         this._reportListenerError(event, error);
       }
     });
+    return completed;
   }
 
   _reportListenerError(event, error) {

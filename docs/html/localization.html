@@ -31,7 +31,7 @@
 <li><strong>English (en)</strong> - Default fallback language</li>
 <li><strong>French (fr)</strong> - Complete translation pack</li>
 <li><strong>Spanish (es)</strong> - Complete translation pack  </li>
-<li><strong>Serbian (sr)</strong> - Complete translation pack</li>
+<li><strong>Serbian (sr)</strong> - Complete translation pack (Latin script; numbers and dates are formatted with the <code>sr-Latn-RS</code> locale)</li>
 </ul>
 <p>Additional languages can be added by providing translation objects. Common languages are automatically loaded when needed.</p>
 <h2 id="quick-start">Quick Start</h2>
@@ -107,13 +107,13 @@ const <span class="hljs-keyword">table</span> = new <span class="hljs-comment">T
 }); <span class="hljs-comment">// "Showing 1-10 of 100 records"</span>
 </code></pre>
 <h4 id="-setlanguage-language-"><code>setLanguage(language)</code></h4>
-<p>Set the current language and re-render the table.</p>
+<p>Set the current language and re-render the table. Returns a Promise that resolves when the table is rendered in the new language. In server mode the rows already loaded are rendered again: no request is sent.</p>
 <p><strong>Parameters:</strong></p>
 <ul>
 <li><code>language</code> (string): Language code (e.g., &#39;fr&#39;, &#39;es&#39;)</li>
 </ul>
 <p><strong>Example:</strong></p>
-<pre><code class="lang-javascript"><span class="hljs-keyword">table</span>.setLanguage('fr');
+<pre><code class="lang-javascript"><span class="hljs-keyword">await</span> table.<span class="hljs-title function_">setLanguage</span>(<span class="hljs-string">&#x27;fr&#x27;</span>);
 </code></pre>
 <h4 id="-addlanguagepack-language-translations-setascurrent-false-"><code>addLanguagePack(language, translations, setAsCurrent = false)</code></h4>
 <p>Add a complete language pack with convenience options.</p>
@@ -199,62 +199,67 @@ table.setLanguage(<span class="hljs-string">'it'</span>); // Switch later
 <p>All translation keys follow a hierarchical structure:</p>
 <pre><code class="lang-javascript">{
     <span class="hljs-comment">// General terms</span>
-    <span class="hljs-string">'general.loading'</span>: <span class="hljs-string">'Loading...'</span>,
-    <span class="hljs-string">'general.error'</span>: <span class="hljs-string">'Error'</span>,
-    <span class="hljs-string">'general.noData'</span>: <span class="hljs-string">'No data available'</span>,
-
+    <span class="hljs-string">&#x27;general.loading&#x27;</span>: <span class="hljs-string">&#x27;Loading...&#x27;</span>,
+    <span class="hljs-string">&#x27;general.error&#x27;</span>: <span class="hljs-string">&#x27;Error&#x27;</span>,
+    <span class="hljs-string">&#x27;general.noData&#x27;</span>: <span class="hljs-string">&#x27;No data available&#x27;</span>,
+    
     <span class="hljs-comment">// Search functionality</span>
-    <span class="hljs-string">'search.placeholder'</span>: <span class="hljs-string">'Search...'</span>,
-    <span class="hljs-string">'search.clear'</span>: <span class="hljs-string">'Clear search'</span>,
-
+    <span class="hljs-string">&#x27;search.placeholder&#x27;</span>: <span class="hljs-string">&#x27;Search...&#x27;</span>,
+    <span class="hljs-string">&#x27;search.clear&#x27;</span>: <span class="hljs-string">&#x27;Clear search&#x27;</span>,
+    
     <span class="hljs-comment">// Pagination</span>
-    <span class="hljs-string">'pagination.first'</span>: <span class="hljs-string">'First'</span>,
-    <span class="hljs-string">'pagination.previous'</span>: <span class="hljs-string">'Previous'</span>,
-    <span class="hljs-string">'pagination.next'</span>: <span class="hljs-string">'Next'</span>,
-    <span class="hljs-string">'pagination.last'</span>: <span class="hljs-string">'Last'</span>,
-    <span class="hljs-string">'pagination.showingRecords'</span>: <span class="hljs-string">'Showing {startRow}-{endRow} of {totalRows} records'</span>,
-
+    <span class="hljs-string">&#x27;pagination.first&#x27;</span>: <span class="hljs-string">&#x27;First&#x27;</span>,
+    <span class="hljs-string">&#x27;pagination.previous&#x27;</span>: <span class="hljs-string">&#x27;Previous&#x27;</span>,
+    <span class="hljs-string">&#x27;pagination.next&#x27;</span>: <span class="hljs-string">&#x27;Next&#x27;</span>,
+    <span class="hljs-string">&#x27;pagination.last&#x27;</span>: <span class="hljs-string">&#x27;Last&#x27;</span>,
+    <span class="hljs-string">&#x27;pagination.showingRecords&#x27;</span>: <span class="hljs-string">&#x27;Showing {startRow}-{endRow} of {totalRows} records&#x27;</span>,
+    
     <span class="hljs-comment">// Sorting</span>
-    <span class="hljs-string">'sort.sortAscending'</span>: <span class="hljs-string">'Sort ascending'</span>,
-    <span class="hljs-string">'sort.sortDescending'</span>: <span class="hljs-string">'Sort descending'</span>,
-    <span class="hljs-string">'sort.sortedAscending'</span>: <span class="hljs-string">'Sorted ascending'</span>,
-    <span class="hljs-string">'sort.sortedDescending'</span>: <span class="hljs-string">'Sorted descending'</span>,
-    <span class="hljs-string">'sort.notSorted'</span>: <span class="hljs-string">'Not sorted'</span>,
-
+    <span class="hljs-string">&#x27;sort.sortAscending&#x27;</span>: <span class="hljs-string">&#x27;Sort ascending&#x27;</span>,
+    <span class="hljs-string">&#x27;sort.sortDescending&#x27;</span>: <span class="hljs-string">&#x27;Sort descending&#x27;</span>,
+    <span class="hljs-string">&#x27;sort.sortedAscending&#x27;</span>: <span class="hljs-string">&#x27;Sorted ascending&#x27;</span>,
+    <span class="hljs-string">&#x27;sort.sortedDescending&#x27;</span>: <span class="hljs-string">&#x27;Sorted descending&#x27;</span>,
+    <span class="hljs-string">&#x27;sort.notSorted&#x27;</span>: <span class="hljs-string">&#x27;Not sorted&#x27;</span>,
+    
     <span class="hljs-comment">// Selection</span>
-    <span class="hljs-string">'selection.selectRow'</span>: <span class="hljs-string">'Select row'</span>,
-    <span class="hljs-string">'selection.selectAll'</span>: <span class="hljs-string">'Select all'</span>,
-    <span class="hljs-string">'selection.selectedCount'</span>: <span class="hljs-string">'{count} selected'</span>,
-
+    <span class="hljs-string">&#x27;selection.selectRow&#x27;</span>: <span class="hljs-string">&#x27;Select row&#x27;</span>,
+    <span class="hljs-string">&#x27;selection.selectAll&#x27;</span>: <span class="hljs-string">&#x27;Select all&#x27;</span>,
+    <span class="hljs-string">&#x27;selection.selectedCount&#x27;</span>: <span class="hljs-string">&#x27;{count} selected&#x27;</span>,
+    
     <span class="hljs-comment">// Filtering</span>
-    <span class="hljs-string">'filter.filter'</span>: <span class="hljs-string">'Filter'</span>,
-    <span class="hljs-string">'filter.clearFilter'</span>: <span class="hljs-string">'Clear filter'</span>,
-    <span class="hljs-string">'filter.filterColumn'</span>: <span class="hljs-string">'Filter column'</span>,
-    <span class="hljs-string">'filter.filterByValue'</span>: <span class="hljs-string">'Filter by Value'</span>, 
-    <span class="hljs-string">'filter.filterByCondition'</span>: <span class="hljs-string">'Filter by Condition'</span>,
-    <span class="hljs-string">'filter.searchValues'</span>: <span class="hljs-string">'Search values...'</span>,
-    <span class="hljs-string">'filter.selectAll'</span>: <span class="hljs-string">'Select All'</span>,
-    <span class="hljs-string">'filter.noValuesAvailable'</span>: <span class="hljs-string">'No values available'</span>,
-    <span class="hljs-string">'filter.addCondition'</span>: <span class="hljs-string">'Add Condition'</span>,
-    <span class="hljs-string">'filter.removeCondition'</span>: <span class="hljs-string">'Remove condition'</span>,
-    <span class="hljs-string">'filter.value'</span>: <span class="hljs-string">'Value'</span>,
-    <span class="hljs-string">'filter.apply'</span>: <span class="hljs-string">'Apply'</span>,
-    <span class="hljs-string">'filter.clear'</span>: <span class="hljs-string">'Clear'</span>, 
-    <span class="hljs-string">'filter.cancel'</span>: <span class="hljs-string">'Cancel'</span>,
-    <span class="hljs-string">'filter.contains'</span>: <span class="hljs-string">'Contains'</span>,
-    <span class="hljs-string">'filter.equals'</span>: <span class="hljs-string">'Equals'</span>,
-
+    <span class="hljs-string">&#x27;filter.filter&#x27;</span>: <span class="hljs-string">&#x27;Filter&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.clearFilter&#x27;</span>: <span class="hljs-string">&#x27;Clear filter&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.filterColumn&#x27;</span>: <span class="hljs-string">&#x27;Filter column&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.filterByValue&#x27;</span>: <span class="hljs-string">&#x27;Filter by Value&#x27;</span>, 
+    <span class="hljs-string">&#x27;filter.filterByCondition&#x27;</span>: <span class="hljs-string">&#x27;Filter by Condition&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.searchValues&#x27;</span>: <span class="hljs-string">&#x27;Search values...&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.selectAll&#x27;</span>: <span class="hljs-string">&#x27;Select All&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.noValuesAvailable&#x27;</span>: <span class="hljs-string">&#x27;No values available&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.addCondition&#x27;</span>: <span class="hljs-string">&#x27;Add Condition&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.removeCondition&#x27;</span>: <span class="hljs-string">&#x27;Remove condition&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.value&#x27;</span>: <span class="hljs-string">&#x27;Value&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.apply&#x27;</span>: <span class="hljs-string">&#x27;Apply&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.clear&#x27;</span>: <span class="hljs-string">&#x27;Clear&#x27;</span>, 
+    <span class="hljs-string">&#x27;filter.cancel&#x27;</span>: <span class="hljs-string">&#x27;Cancel&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.none&#x27;</span>: <span class="hljs-string">&#x27;None&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.contains&#x27;</span>: <span class="hljs-string">&#x27;Contains&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.notContains&#x27;</span>: <span class="hljs-string">&#x27;Does not contain&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.startsWith&#x27;</span>: <span class="hljs-string">&#x27;Begins with&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.endsWith&#x27;</span>: <span class="hljs-string">&#x27;Ends with&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.equals&#x27;</span>: <span class="hljs-string">&#x27;Is equal to&#x27;</span>,
+    <span class="hljs-string">&#x27;filter.notEquals&#x27;</span>: <span class="hljs-string">&#x27;Is not equal to&#x27;</span>,
+    
     <span class="hljs-comment">// Controls</span>
-    <span class="hljs-string">'controls.refresh'</span>: <span class="hljs-string">'Refresh data'</span>,
-    <span class="hljs-string">'controls.export'</span>: <span class="hljs-string">'Export data'</span>,
-
+    <span class="hljs-string">&#x27;controls.refresh&#x27;</span>: <span class="hljs-string">&#x27;Refresh data&#x27;</span>,
+    <span class="hljs-string">&#x27;controls.export&#x27;</span>: <span class="hljs-string">&#x27;Export data&#x27;</span>,
+    
     <span class="hljs-comment">// Error messages</span>
-    <span class="hljs-string">'error.loadingData'</span>: <span class="hljs-string">'Failed to load data'</span>,
-    <span class="hljs-string">'error.networkError'</span>: <span class="hljs-string">'Network error occurred'</span>,
-
+    <span class="hljs-string">&#x27;error.loadingData&#x27;</span>: <span class="hljs-string">&#x27;Failed to load data&#x27;</span>,
+    <span class="hljs-string">&#x27;error.networkError&#x27;</span>: <span class="hljs-string">&#x27;Network error occurred&#x27;</span>,
+    
     <span class="hljs-comment">// Accessibility</span>
-    <span class="hljs-string">'accessibility.table'</span>: <span class="hljs-string">'Data table'</span>,
-    <span class="hljs-string">'accessibility.sortableColumn'</span>: <span class="hljs-string">'Sortable column'</span>
+    <span class="hljs-string">&#x27;accessibility.table&#x27;</span>: <span class="hljs-string">&#x27;Data table&#x27;</span>,
+    <span class="hljs-string">&#x27;accessibility.sortableColumn&#x27;</span>: <span class="hljs-string">&#x27;Sortable column&#x27;</span>
 }
 </code></pre>
 <h3 id="creating-custom-language-packs">Creating Custom Language Packs</h3>

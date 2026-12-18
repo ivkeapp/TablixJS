@@ -64,19 +64,30 @@
 <li><strong>Ctrl+Click</strong> (Cmd+Click on Mac): Add/remove individual rows</li>
 <li><strong>Shift+Click</strong>: Select range from last selected row to clicked row</li>
 </ul>
+<h3 id="links-buttons-and-fields-in-cells">Links, Buttons and Fields in Cells</h3>
+<p>Clicks on links (<code>a[href]</code>), buttons, form fields (<code>input</code>, <code>select</code>, <code>textarea</code>, <code>label</code>), <code>summary</code> and <code>contenteditable</code> elements inside a cell keep working and do not select the row. To keep any other element out of selection, give it (or a parent inside the cell) the <code>data-tablix-no-select</code> attribute:</p>
+<pre><code class="lang-javascript">{ <span class="hljs-attr">name</span>: <span class="hljs-string">&#x27;actions&#x27;</span>, <span class="hljs-attr">title</span>: <span class="hljs-string">&#x27;Actions&#x27;</span>, <span class="hljs-attr">renderer</span>: <span class="hljs-function">(<span class="hljs-params">value, row</span>) =&gt;</span>
+  <span class="hljs-string">`&lt;span class=&quot;icon&quot; data-tablix-no-select onclick=&quot;showDetails(<span class="hljs-subst">${row.id}</span>)&quot;&gt;ⓘ&lt;/span&gt;`</span> }
+</code></pre>
 <h2 id="events">Events</h2>
 <h3 id="beforeselect">beforeSelect</h3>
-<p>Fired before a selection changes.</p>
-<pre><code class="lang-javascript">table.eventManager.<span class="hljs-literal">on</span>(<span class="hljs-string">'beforeSelect'</span>, <span class="hljs-function"><span class="hljs-params">(event)</span> =&gt;</span> {
-  <span class="hljs-built_in">console</span>.log(<span class="hljs-string">'Before select:'</span>, event);
-  <span class="hljs-regexp">//</span> event contains: { rowData, rowId, currentSelection, isCtrlClick, isShiftClick }
+<p>Fired before a selection changes. Call <code>event.preventDefault()</code> to cancel it. When a drag selection starts, the event has <code>isDragSelection: true</code> and <code>dragStart: true</code>, and cancelling it cancels the whole drag.</p>
+<pre><code class="lang-javascript">table.<span class="hljs-title function_">on</span>(<span class="hljs-string">&#x27;beforeSelect&#x27;</span>, <span class="hljs-function">(<span class="hljs-params">event</span>) =&gt;</span> {
+  <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;Before select:&#x27;</span>, event);
+  <span class="hljs-comment">// event contains: { rowData, rowId, currentSelection, isCtrlClick, isShiftClick, isDragSelection }</span>
+
+  <span class="hljs-comment">// Rows that must not be selected</span>
+  <span class="hljs-keyword">if</span> (event.<span class="hljs-property">rowData</span>.<span class="hljs-property">locked</span>) {
+    event.<span class="hljs-title function_">preventDefault</span>();
+  }
 });
 </code></pre>
+<p>Throwing an error in a <code>beforeSelect</code> listener also cancels the selection (the error is written to the console). In other event listeners an error is only written to the console: the table operation and the other listeners still run.</p>
 <h3 id="afterselect">afterSelect</h3>
-<p>Fired after a selection changes.</p>
-<pre><code class="lang-javascript">table.eventManager.<span class="hljs-literal">on</span>(<span class="hljs-string">'afterSelect'</span>, <span class="hljs-function"><span class="hljs-params">(event)</span> =&gt;</span> {
-  <span class="hljs-built_in">console</span>.log(<span class="hljs-string">'After select:'</span>, event);
-  <span class="hljs-regexp">//</span> event contains: { rowData, rowId, selectedRows, selectedData }
+<p>Fired after a selection changes. It is not fired when <code>beforeSelect</code> cancelled the selection.</p>
+<pre><code class="lang-javascript">table.<span class="hljs-title function_">on</span>(<span class="hljs-string">&#x27;afterSelect&#x27;</span>, <span class="hljs-function">(<span class="hljs-params">event</span>) =&gt;</span> {
+  <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(<span class="hljs-string">&#x27;After select:&#x27;</span>, event);
+  <span class="hljs-comment">// event contains: { rowData, rowId, selectedRows, selectedData }</span>
 });
 </code></pre>
 <h2 id="api-methods">API Methods</h2>

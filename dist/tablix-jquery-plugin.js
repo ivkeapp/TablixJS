@@ -1,5 +1,5 @@
 /**
- * TablixJS jQuery Plugin (Standalone) v1.0.5
+ * TablixJS jQuery Plugin (Standalone) v1.1.2
  * Requires TablixJS and jQuery to be loaded separately
  * (c) 2026 Ivan Zarkovic
  * Released under the MIT License.
@@ -10,373 +10,344 @@
 })((function () { 'use strict';
 
   /**
-   * TablixJS jQuery Plugin (Standalone)
-   * This file provides jQuery integration for TablixJS when TablixJS is already loaded
-   * 
-   * Usage:
-   * 1. Load TablixJS core first
-   * 2. Load jQuery
-   * 3. Load this plugin file
-   * 
-   * The plugin will automatically register itself if both TablixJS and jQuery are available.
+   * Shared helpers for TablixJS core modules
    */
 
-  (function () {
 
-    // Check if we're in a browser environment
-    const isWindow = typeof window !== 'undefined';
-    const isGlobal = typeof global !== 'undefined';
+  /**
+   * Check for an object literal ({} or Object.create(null)), also one made in another
+   * frame (its Object.prototype is a different object, with no prototype of its own).
+   * Arrays, DOM nodes, Dates and class instances are not plain objects.
+   * @param {*} value - Value to check
+   * @returns {boolean} True for a plain object
+   */
+  function isPlainObject(value) {
+    if (value === null || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === null || Object.getPrototypeOf(proto) === null;
+  }
 
-    // Get jQuery from various sources
-    const $ = isWindow && (window.jQuery || window.$) || isGlobal && (global.jQuery || global.$);
-    if (!$) {
-      // jQuery not available - this is expected in some scenarios
-      return;
-    }
+  // Keys that would change an object's prototype instead of setting an option
+  const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-    // Get TablixJS from various sources
-    let TablixJS = null;
-    if (isWindow) {
-      TablixJS = window.TablixJS || window.Table;
-    } else if (isGlobal) {
-      TablixJS = global.TablixJS || global.Table;
-    }
+  /**
+   * Merge options into defaults without changing either object.
+   * Nested plain objects are merged key by key, so { controls: { position: 'bottom' } }
+   * keeps the other control defaults. Arrays, functions and other values replace the
+   * default as they are. A key set to undefined keeps the default.
+   * @param {Object} defaults - Default options
+   * @param {Object} overrides - Options to apply on top
+   * @returns {Object} New merged options object
+   */
+  function mergeOptions(defaults, overrides) {
+    const result = {
+      ...defaults
+    };
+    if (!isPlainObject(overrides)) return result;
+    Object.keys(overrides).forEach(key => {
+      const value = overrides[key];
+      if (value === undefined || UNSAFE_KEYS.has(key)) return;
+      if (isPlainObject(value)) {
+        result[key] = mergeOptions(isPlainObject(result[key]) ? result[key] : {}, value);
+      } else {
+        result[key] = value;
+      }
+    });
+    return result;
+  }
 
-    // If TablixJS is not available globally, try to require it (Node.js/CommonJS)
-    if (!TablixJS && typeof require === 'function') {
+  // Library version (keep in sync with package.json)
+  const version = '1.1.2';
+
+  /**
+   * TablixJS jQuery plugin: the one implementation behind every jQuery entry point
+   * (src/jquery/index.js, plugin-standalone.js and tablixjs-jquery.js).
+   *
+   * Usage:
+   *   $('#myTable').tablixJS({ data, columns });          // create (chainable)
+   *   $('#myTable').tablixJS('loadData', newData);         // action on every element (chainable)
+   *   const rows = $('#myTable').tablixJS('getData');      // value from the first element
+   *   $('#myTable').tablixJS('ready').then(table => ...);  // Promise of the first load
+   *   $('#myTable').on('tablixjs:afterLoad', (event, payload, table) => ...);
+   *   $('#myTable').tablixJS('destroy');
+   */
+
+  const PLUGIN_NAME = 'tablixJS';
+
+  // Data key for storing TablixJS instances
+  const DATA_KEY = 'tablixjs-instance';
+
+  // Methods that return a value: called on the first element only, the value is returned.
+  // Every other public Table method is chainable and runs on every element.
+  const VALUE_METHODS = new Set(['getData', 'getOriginalData', 'getSelectedData', 'getSelectedIds', 'getSelectionCount', 'isRowSelected', 'selectAllRows', 'getPaginationInfo', 'getSearchTerm', 'getSearchInfo', 'getActiveFilters', 'getColumnFilter', 'getSortState', 'getOptions', 'getCurrentLanguage', 'getAvailableLanguages', 'hasLanguage', 't', 'formatDate', 'formatNumber']);
+
+  // Older names that the plugin keeps accepting
+  const METHOD_ALIASES = {
+    reload: 'loadData',
+    refresh: 'refreshTable'
+  };
+
+  // Table methods that are not part of the public API
+  const HIDDEN_METHODS = new Set(['constructor', 'init']);
+
+  // Table events sent on as jQuery events named 'tablixjs:<event>'.
+  // Handlers get (event, payload, table).
+  const FORWARDED_EVENTS = ['beforeLoad', 'afterLoad', 'loadError', 'beforeServerLoad', 'afterServerLoad', 'serverLoadError', 'beforeRefresh', 'afterRefresh', 'afterRender', 'beforeFilter', 'afterFilter', 'beforeSearch', 'afterSearch', 'beforeSort', 'afterSort', 'beforePageChange', 'afterPageChange', 'beforePageSizeChange', 'afterPageSizeChange', 'beforeSelect', 'afterSelect', 'selectAll', 'rowClick', 'afterExport'];
+
+  // Older jQuery event names, sent together with the event they stand for
+  const EVENT_ALIASES = {
+    afterSelect: 'selectionChanged'
+  };
+
+  /**
+   * Find jQuery: a global jQuery, or the 'jquery' module where require() exists
+   * @returns {Function|null}
+   */
+  function findJQuery() {
+    const root = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : {};
+    const candidates = [root.jQuery, root.$];
+    if (typeof require === 'function') {
       try {
-        TablixJS = require('tablixjs');
-        // Could be default export or named export
-        TablixJS = TablixJS.default || TablixJS.Table || TablixJS;
+        candidates.push(require('jquery'));
       } catch (e) {
-        // Could not require TablixJS
+        // jQuery is optional
       }
     }
-    if (!TablixJS) {
-      console.warn('TablixJS jQuery plugin: TablixJS is not available. Please load TablixJS before this plugin.');
-      return;
-    }
+    return candidates.find(candidate => typeof candidate === 'function' && candidate.fn) || null;
+  }
 
-    // Ensure we have the Table constructor
-    const Table = TablixJS.Table || TablixJS.default || TablixJS;
+  /**
+   * Register $.fn.tablixJS on the given jQuery
+   * @param {Function} $ - jQuery
+   * @param {Function} Table - TablixJS Table class
+   * @returns {boolean} true when the plugin was registered
+   */
+  function installTablixJQuery($, Table) {
+    if (typeof $ !== 'function' || !$.fn) {
+      return false;
+    }
     if (typeof Table !== 'function') {
-      console.error('TablixJS jQuery plugin: TablixJS Table constructor is not available.');
-      return;
+      console.error('TablixJS jQuery plugin: the TablixJS Table class is not available.');
+      return false;
     }
 
-    // Plugin name
-    const PLUGIN_NAME = 'tablixJS';
-
-    // Data key for storing TablixJS instances
-    const DATA_KEY = 'tablixjs-instance';
+    // Loaded twice (e.g. bundle and standalone plugin): keep the tables and defaults
+    // of the first registration, so destroyAll() still finds every table
+    const previous = $.fn[PLUGIN_NAME];
+    const registry = previous && previous._registry instanceof Map ? previous._registry : new Map();
 
     /**
-     * TablixJS jQuery Plugin
-     * @param {Object|String} options - Configuration options or method name
-     * @param {...*} args - Additional arguments for method calls
-     * @returns {jQuery} - jQuery chainable object
+     * @param {Object|String} [optionsOrMethod] - Options to create a table, or a method name
+     * @param {...*} args - Method arguments
+     * @returns {jQuery|*} The jQuery set, or the method's value for value methods
      */
-    $.fn[PLUGIN_NAME] = function (options, ...args) {
+    function plugin(optionsOrMethod, ...args) {
+      if (typeof optionsOrMethod === 'string') {
+        return callMethod(this, optionsOrMethod, args);
+      }
+      if (optionsOrMethod !== undefined && !isPlainObject(optionsOrMethod)) {
+        console.error('TablixJS: $.fn.tablixJS() takes an options object or a method name.');
+        return this;
+      }
       return this.each(function () {
+        initialize($(this), optionsOrMethod || {});
+      });
+    }
+    function isPublicMethod(name) {
+      return typeof name === 'string' && !name.startsWith('_') && !HIDDEN_METHODS.has(name) && typeof Table.prototype[name] === 'function';
+    }
+    function callMethod($set, name, args) {
+      const method = METHOD_ALIASES[name] || name;
+      if (method === 'getInstance') {
+        return plugin.getInstance($set);
+      }
+
+      // Promise that resolves with the table when its first load is done
+      if (method === 'ready') {
+        const instance = $set.first().data(DATA_KEY);
+        return instance ? instance.ready : Promise.reject(new Error('TablixJS: "ready" called on an element without a table.'));
+      }
+      if (!isPublicMethod(method)) {
+        console.error(`TablixJS: Unknown method "${name}".`);
+        return VALUE_METHODS.has(method) ? undefined : $set;
+      }
+      if (VALUE_METHODS.has(method)) {
+        const $first = $set.first();
+        const instance = $first.data(DATA_KEY);
+        if (!instance) {
+          if ($first.length) {
+            console.error(`TablixJS: Cannot call method "${name}" on uninitialized element.`);
+          }
+          return undefined;
+        }
+        return instance[method](...args);
+      }
+
+      // Actions run on every element of the set
+      $set.each(function () {
         const $element = $(this);
         const instance = $element.data(DATA_KEY);
-
-        // If options is a string, treat it as a method call
-        if (typeof options === 'string') {
-          handleMethodCall($element, instance, options, args);
-        } else {
-          // Initialize new instance
-          handleInitialization($element, instance, options);
+        if (!instance) {
+          console.error(`TablixJS: Cannot call method "${name}" on uninitialized element.`);
+          return;
+        }
+        if (method === 'destroy') {
+          destroyElement($element, instance);
+          return;
+        }
+        const result = instance[method](...args);
+        // A chained call cannot hand back the Promise: report a failure instead of leaving an
+        // unhandled rejection. Use 'getInstance' to await a method.
+        if (result && typeof result.then === 'function') {
+          result.then(undefined, error => {
+            console.error(`TablixJS: "${name}" failed:`, error);
+          });
         }
       });
-    };
-
-    /**
-     * Handle method calls on existing instances
-     * @param {jQuery} $element - jQuery element
-     * @param {Table} instance - TablixJS instance
-     * @param {String} methodName - Method to call
-     * @param {Array} args - Method arguments
-     */
-    function handleMethodCall($element, instance, methodName, args) {
-      if (!instance) {
-        console.error(`TablixJS: Cannot call method "${methodName}" on uninitialized element.`);
-        return;
-      }
-      switch (methodName) {
-        case 'reload':
-        case 'loadData':
-          if (args.length > 0) {
-            instance.loadData(args[0]);
-          } else {
-            console.error('TablixJS: reload/loadData method requires data parameter.');
-          }
-          break;
-        case 'destroy':
-          instance.destroy();
-          $element.removeData(DATA_KEY);
-          break;
-        case 'refresh':
-        case 'refreshTable':
-          instance.refreshTable();
-          break;
-        case 'getData':
-          return instance.getData();
-        case 'getOriginalData':
-          return instance.getOriginalData();
-        case 'getSelectedData':
-          return instance.getSelectedData();
-        case 'getSelectedIds':
-          return instance.getSelectedIds();
-        case 'selectRows':
-          if (args.length > 0) {
-            instance.selectRows(args[0]);
-          }
-          break;
-        case 'deselectRows':
-          if (args.length > 0) {
-            instance.deselectRows(args[0]);
-          }
-          break;
-        case 'clearSelection':
-          instance.clearSelection();
-          break;
-        case 'selectAllRows':
-          return instance.selectAllRows();
-        case 'filter':
-          if (args.length > 0) {
-            instance.filter(args[0]);
-          }
-          break;
-        case 'applyFilter':
-          if (args.length >= 2) {
-            instance.applyFilter(args[0], args[1]);
-          }
-          break;
-        case 'clearFilter':
-          if (args.length > 0) {
-            instance.clearFilter(args[0]);
-          }
-          break;
-        case 'clearAllFilters':
-          instance.clearAllFilters();
-          break;
-        case 'sort':
-          if (args.length > 0) {
-            instance.sort(args[0], args[1]);
-          }
-          break;
-        case 'toggleSort':
-          if (args.length > 0) {
-            instance.toggleSort(args[0]);
-          }
-          break;
-        case 'clearSorting':
-          instance.clearSorting();
-          break;
-        case 'setSearchTerm':
-          if (args.length > 0) {
-            instance.setSearchTerm(args[0]);
-          }
-          break;
-        case 'clearSearch':
-          instance.clearSearch();
-          break;
-        case 'nextPage':
-          instance.nextPage();
-          break;
-        case 'prevPage':
-          instance.prevPage();
-          break;
-        case 'firstPage':
-          instance.firstPage();
-          break;
-        case 'lastPage':
-          instance.lastPage();
-          break;
-        case 'goToPage':
-          if (args.length > 0) {
-            instance.goToPage(args[0]);
-          }
-          break;
-        case 'changePageSize':
-          if (args.length > 0) {
-            instance.changePageSize(args[0]);
-          }
-          break;
-        case 'getPaginationInfo':
-          return instance.getPaginationInfo();
-        case 'setLanguage':
-          if (args.length > 0) {
-            instance.setLanguage(args[0]);
-          }
-          break;
-        case 'getCurrentLanguage':
-          return instance.getCurrentLanguage();
-        case 'getAvailableLanguages':
-          return instance.getAvailableLanguages();
-        case 'setOptions':
-          if (args.length > 0) {
-            instance.setOptions(args[0]);
-          }
-          break;
-        case 'getOptions':
-          return instance.getOptions();
-        case 'on':
-          if (args.length >= 2) {
-            instance.on(args[0], args[1]);
-          }
-          break;
-        case 'off':
-          if (args.length >= 2) {
-            instance.off(args[0], args[1]);
-          }
-          break;
-        case 'trigger':
-          if (args.length >= 1) {
-            instance.trigger(args[0], args[1]);
-          }
-          break;
-        case 'getInstance':
-          return instance;
-        default:
-          console.error(`TablixJS: Unknown method "${methodName}".`);
-          break;
-      }
+      return $set;
     }
-
-    /**
-     * Handle initialization of new TablixJS instances
-     * @param {jQuery} $element - jQuery element
-     * @param {Table} existingInstance - Existing TablixJS instance (if any)
-     * @param {Object} options - Configuration options
-     */
-    function handleInitialization($element, existingInstance, options = {}) {
-      // If instance already exists, destroy it first
-      if (existingInstance) {
+    function initialize($element, options) {
+      const existing = $element.data(DATA_KEY);
+      if (existing) {
         console.warn('TablixJS: Reinitializing existing table instance.');
-        existingInstance.destroy();
+        destroyElement($element, existing);
       }
-
-      // Normalize options structure
-      const normalizedOptions = normalizeOptions(options);
-      try {
-        // Create new TablixJS instance
-        const instance = new Table($element[0], normalizedOptions);
-
-        // Store instance reference
-        $element.data(DATA_KEY, instance);
-
-        // Set up jQuery-specific event forwarding
-        setupJQueryEventForwarding($element, instance);
-      } catch (error) {
-        console.error('TablixJS: Failed to initialize table:', error);
-        throw error;
-      }
+      const instance = new Table($element[0], normalizeOptions(options));
+      $element.data(DATA_KEY, instance);
+      registry.set($element[0], instance);
+      forwardEvents($element, instance);
     }
 
     /**
-     * Normalize options from jQuery-style to TablixJS-style
-     * @param {Object} options - jQuery plugin options
-     * @returns {Object} - Normalized TablixJS options
+     * $.fn.tablixJS.defaults, then the options; the older form { options: {...} } is merged on top
      */
-    function normalizeOptions(options = {}) {
-      // Handle different option structures for backward compatibility
-      const normalized = {
-        ...options
-      };
-
-      // If data is provided at root level, keep it there
-      if (options.data) {
-        normalized.data = options.data;
-      }
-
-      // If columns is provided at root level, keep it there
-      if (options.columns) {
-        normalized.columns = options.columns;
-      }
-
-      // If there's an 'options' property, merge it with root level
-      if (options.options && typeof options.options === 'object') {
-        Object.assign(normalized, options.options);
-        delete normalized.options; // Remove the nested options property
+    function normalizeOptions(options) {
+      const {
+        options: nested,
+        ...rest
+      } = options;
+      const defaults = isPlainObject(plugin.defaults) ? plugin.defaults : {};
+      let normalized = mergeOptions(defaults, rest);
+      if (isPlainObject(nested)) {
+        normalized = mergeOptions(normalized, nested);
       }
       return normalized;
     }
-
-    /**
-     * Set up event forwarding from TablixJS to jQuery events
-     * @param {jQuery} $element - jQuery element
-     * @param {Table} instance - TablixJS instance
-     */
-    function setupJQueryEventForwarding($element, instance) {
-      // Map of TablixJS events to jQuery events
-      const eventMap = {
-        'afterLoad': 'tablixjs:afterLoad',
-        'beforeLoad': 'tablixjs:beforeLoad',
-        'loadError': 'tablixjs:loadError',
-        'afterFilter': 'tablixjs:afterFilter',
-        'afterSort': 'tablixjs:afterSort',
-        'afterPageChange': 'tablixjs:afterPageChange',
-        'afterSearch': 'tablixjs:afterSearch',
-        'selectionChanged': 'tablixjs:selectionChanged',
-        'selectAll': 'tablixjs:selectAll',
-        'rowSelected': 'tablixjs:rowSelected',
-        'rowDeselected': 'tablixjs:rowDeselected'
-      };
-
-      // Forward TablixJS events to jQuery events
-      Object.keys(eventMap).forEach(tablixEvent => {
-        const jqueryEvent = eventMap[tablixEvent];
-        instance.on(tablixEvent, data => {
-          $element.trigger(jqueryEvent, [data, instance]);
+    function forwardEvents($element, instance) {
+      FORWARDED_EVENTS.forEach(eventName => {
+        instance.on(eventName, payload => {
+          $element.trigger(`tablixjs:${eventName}`, [payload, instance]);
+          if (EVENT_ALIASES[eventName]) {
+            $element.trigger(`tablixjs:${EVENT_ALIASES[eventName]}`, [payload, instance]);
+          }
         });
       });
+
+      // The table sends beforeLoad for its first load from its constructor, before these
+      // listeners exist: send it on here. The load itself is still running.
+      $element.trigger('tablixjs:beforeLoad', [{
+        source: 'initialization'
+      }, instance]);
+
+      // 'tablixjs:ready' once the first load and render are done (failures send 'tablixjs:loadError')
+      instance.ready.then(() => {
+        if ($element.data(DATA_KEY) === instance) {
+          $element.trigger('tablixjs:ready', [instance]);
+        }
+      }, () => {});
+    }
+    function destroyElement($element, instance) {
+      instance.destroy();
+      $element.removeData(DATA_KEY);
+      registry.delete($element[0]);
     }
 
     // Static methods and properties
-    $.fn[PLUGIN_NAME].version = '0.1.1';
-    $.fn[PLUGIN_NAME].defaults = {};
+    plugin.version = version;
+    plugin.Table = Table;
+    plugin.defaults = previous && isPlainObject(previous.defaults) ? previous.defaults : {};
+    plugin._registry = registry;
 
     /**
-     * Get TablixJS instance from jQuery element
-     * @param {jQuery|String} element - jQuery element or selector
-     * @returns {Table|null} - TablixJS instance or null
+     * Get the TablixJS instance of the first element
+     * @param {jQuery|String|Element} element - jQuery set, selector or element
+     * @returns {Table|null}
      */
-    $.fn[PLUGIN_NAME].getInstance = function (element) {
-      const $el = $(element);
-      return $el.length > 0 ? $el.data(DATA_KEY) : null;
+    plugin.getInstance = function (element) {
+      const $element = $(element).first();
+      return $element.length && $element.data(DATA_KEY) || null;
     };
 
     /**
-     * Check if element has TablixJS initialized
-     * @param {jQuery|String} element - jQuery element or selector
-     * @returns {Boolean} - True if initialized
+     * Check whether the first element has a table
+     * @param {jQuery|String|Element} element - jQuery set, selector or element
+     * @returns {boolean}
      */
-    $.fn[PLUGIN_NAME].isInitialized = function (element) {
-      const $el = $(element);
-      return $el.length > 0 && !!$el.data(DATA_KEY);
+    plugin.isInitialized = function (element) {
+      return !!plugin.getInstance(element);
     };
 
     /**
-     * Destroy all TablixJS instances on the page
+     * Destroy every table made by the plugin, also those whose element was already
+     * removed from the page
+     * @returns {number} Number of tables destroyed
      */
-    $.fn[PLUGIN_NAME].destroyAll = function () {
-      $(`[data-${DATA_KEY}]`).each(function () {
-        const $el = $(this);
-        const instance = $el.data(DATA_KEY);
-        if (instance) {
-          instance.destroy();
-          $el.removeData(DATA_KEY);
-        }
+    plugin.destroyAll = function () {
+      const entries = Array.from(registry.entries());
+      entries.forEach(([element, instance]) => {
+        destroyElement($(element), instance);
       });
+      return entries.length;
     };
+    $.fn[PLUGIN_NAME] = plugin;
+    return true;
+  }
 
-    // Log successful registration
-    if (console && console.log) {
-      console.log('TablixJS jQuery plugin registered successfully');
+  /**
+   * TablixJS jQuery plugin, standalone (dist/tablix-jquery-plugin.js)
+   * For pages that already load TablixJS:
+   * 1. Load jQuery
+   * 2. Load TablixJS (window.TablixJS)
+   * 3. Load this file
+   *
+   * It registers $.fn.tablixJS when both jQuery and TablixJS are available.
+   */
+
+
+  /**
+   * Find the TablixJS Table class: window.TablixJS (the class, or the UMD build's
+   * { Table, default }), window.Table, or the 'tablixjs' module where require() exists
+   * @returns {Function|null}
+   */
+  function findTable() {
+    const root = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : {};
+    const candidates = [root.TablixJS, root.Table];
+    if (typeof require === 'function') {
+      try {
+        candidates.push(require('tablixjs'));
+      } catch (e) {
+        // Not installed as a module
+      }
     }
-  })();
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const Table = candidate.Table || candidate.default || candidate;
+      // window.Table may belong to another library: check that this is TablixJS
+      if (typeof Table === 'function' && Table.prototype && typeof Table.prototype.refreshTable === 'function') {
+        return Table;
+      }
+    }
+    return null;
+  }
+  const $ = findJQuery();
+  if ($) {
+    const Table = findTable();
+    if (Table) {
+      installTablixJQuery($, Table);
+    } else {
+      console.warn('TablixJS jQuery plugin: TablixJS is not available. Please load TablixJS before this plugin.');
+    }
+  }
 
 }));
 //# sourceMappingURL=tablix-jquery-plugin.js.map

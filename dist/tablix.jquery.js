@@ -1,5 +1,5 @@
 /**
- * TablixJS with jQuery Wrapper v1.0.5
+ * TablixJS with jQuery Wrapper v1.1.2
  * TablixJS is a lightweight, dependency-free JavaScript library for building powerful, responsive data tables.
  * (c) 2026 Ivan Zarkovic
  * Released under the MIT License.
@@ -13,18 +13,22 @@
   class DataManager {
     constructor(table, data = []) {
       this.table = table;
-      this.originalData = data; // full data set
-      this.filteredData = [...data]; // filtered data
-      this.currentFilters = {}; // current filter criteria
-      this.currentSorts = []; // current sort criteria (deprecated - use SortingManager)
+      this.originalData = data; // full data set, never reordered
+      this.filteredData = [...data]; // client mode: rows after filters, search and sort; server mode: the loaded page
+      this.currentFilters = {}; // simple filters set with table.filter(criteria) (legacy)
+      this.currentSorts = []; // legacy sort, used only when the sorting module is off
       this.serverTotalRows = null; // for server-side pagination
     }
     getData() {
       return this.filteredData;
     }
+
+    /**
+     * Replace the full data set. Active filters, search and sort apply to the new rows.
+     */
     setData(data) {
       this.originalData = data;
-      this.filteredData = [...data];
+      this.recompute();
 
       // Update pagination info after data change
       if (this.table.paginationManager) {
@@ -52,90 +56,117 @@
     getTotalRows() {
       return this.serverTotalRows !== null ? this.serverTotalRows : this.originalData.length;
     }
-    applyFilter(criteria) {
-      this.currentFilters = criteria;
-      if (Object.keys(criteria).length === 0) {
-        // No filters, show all data
-        this.filteredData = [...this.originalData];
-      } else {
-        // Simple filtering: supports multiple criteria (legacy format)
-        this.filteredData = this.originalData.filter(item => {
-          return Object.entries(criteria).every(([key, value]) => {
-            const itemValue = (item[key] + '').toLowerCase();
-            const searchValue = (value + '').toLowerCase();
-            return itemValue.includes(searchValue);
-          });
-        });
+
+    /**
+     * Client mode: rebuild filteredData from originalData in one pass:
+     * simple filters → column filters → global search → sort.
+     * Every step starts from the result of the previous one, so filters, search and sort
+     * always work together, and clearing the sort brings back the original order.
+     * @returns {Array} The new filteredData
+     */
+    recompute() {
+      const {
+        filterManager,
+        searchManager,
+        sortingManager
+      } = this.table;
+      let rows = this._applySimpleFilters(this.originalData);
+      if (filterManager) {
+        rows = filterManager.filterRows(rows);
+      }
+      if (searchManager) {
+        rows = searchManager.filterRows(rows);
       }
 
-      // Reset pagination to first page after filtering
-      if (this.table.paginationManager) {
-        this.table.paginationManager.resetToFirstPage();
+      // Sorting works in place: never sort the original array itself
+      if (rows === this.originalData) {
+        rows = rows.slice();
       }
+      if (sortingManager) {
+        rows = sortingManager.sortRows(rows);
+      } else if (this.currentSorts.length > 0) {
+        rows = this._sortLegacy(rows, this.currentSorts);
+      }
+      this.filteredData = rows;
+      return rows;
     }
 
     /**
-     * Apply filtering from FilterManager (this will be called by FilterManager)
-     * @param {Array} filteredData - Pre-filtered data from FilterManager
+     * Set simple filters (legacy format: { column: 'text' }) and rebuild the rows
+     */
+    applyFilter(criteria) {
+      this.currentFilters = criteria || {};
+      this.recompute();
+    }
+
+    /**
+     * Replace the rows after filtering (kept for backward compatibility)
+     * @param {Array} filteredData - Rows to show
      */
     setFilteredData(filteredData) {
       this.filteredData = filteredData;
 
-      // Reset pagination to first page after filtering
+      // Go back to the first page; the caller renders
       if (this.table.paginationManager) {
-        this.table.paginationManager.resetToFirstPage();
+        this.table.paginationManager.resetPage();
       }
     }
+
+    /**
+     * Set the legacy sort (used only when the sorting module is off) and rebuild the rows
+     */
     applySorting(sorts) {
-      this.currentSorts = sorts;
-      if (!sorts || sorts.length === 0) {
-        return;
-      }
-
-      // Use SortingManager if available, otherwise fall back to basic sorting
-      if (this.table.sortingManager && this.table.sortingManager.currentSorts.length > 0) {
-        this.table.sortingManager._applySorting();
-      } else {
-        // Legacy sorting implementation
-        this.filteredData.sort((a, b) => {
-          for (const sort of sorts) {
-            const {
-              column,
-              direction
-            } = sort;
-            const aVal = a[column];
-            const bVal = b[column];
-            let comparison = 0;
-            if (aVal < bVal) comparison = -1;else if (aVal > bVal) comparison = 1;
-            if (comparison !== 0) {
-              return direction === 'desc' ? -comparison : comparison;
-            }
-          }
-          return 0;
-        });
-      }
-
-      // Reset pagination to first page after sorting
-      if (this.table.paginationManager) {
-        this.table.paginationManager.resetToFirstPage();
-      }
+      this.currentSorts = sorts || [];
+      this.recompute();
     }
     clearFilters() {
       this.currentFilters = {};
-      this.filteredData = [...this.originalData];
-
-      // Reset pagination to first page
-      if (this.table.paginationManager) {
-        this.table.paginationManager.resetToFirstPage();
-      }
+      this.recompute();
     }
     clearSorting() {
       this.currentSorts = [];
-      // Don't change the filtered data order, just clear the sort state
+      this.recompute();
+    }
 
-      if (this.table.paginationManager) {
-        this.table.paginationManager.resetToFirstPage();
+    /**
+     * Keep rows whose value contains the text, for every simple filter
+     * @private
+     */
+    _applySimpleFilters(rows) {
+      const entries = Object.entries(this.currentFilters || {});
+      if (entries.length === 0) {
+        return rows;
       }
+      return rows.filter(item => {
+        return entries.every(([key, value]) => {
+          const itemValue = (item[key] + '').toLowerCase();
+          const searchValue = (value + '').toLowerCase();
+          return itemValue.includes(searchValue);
+        });
+      });
+    }
+
+    /**
+     * Basic multi-column sort, in place
+     * @private
+     */
+    _sortLegacy(rows, sorts) {
+      return rows.sort((a, b) => {
+        for (const sort of sorts) {
+          const {
+            column,
+            direction
+          } = sort;
+          const aVal = a[column];
+          const bVal = b[column];
+          let comparison = 0;
+          if (aVal < bVal) comparison = -1;else if (aVal > bVal) comparison = 1;
+          if (comparison !== 0) {
+            return direction === 'desc' ? -comparison : comparison;
+          }
+        }
+        return 0;
+      });
     }
 
     // Legacy method for backward compatibility
@@ -146,6 +177,138 @@
     }
   }
 
+  /**
+   * Shared helpers for TablixJS core modules
+   */
+
+  const HTML_ESCAPES = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  };
+
+  /**
+   * Escape a value for use in HTML text and in quoted attribute values
+   * @param {*} value - Value to escape (null/undefined become an empty string)
+   * @returns {string} Escaped string
+   */
+  function escapeHtml(value) {
+    if (value == null) return '';
+    return String(value).replace(/[&<>"']/g, char => HTML_ESCAPES[char]);
+  }
+
+  // Elements that handle their own clicks: a click on them must not select the row
+  const INTERACTIVE_SELECTOR = ['a[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary', '[contenteditable=""]', '[contenteditable="true"]', '[data-tablix-no-select]'].join(', ');
+
+  /**
+   * Check whether an event started on a link, button, form field or other element
+   * that handles its own clicks (or one marked with data-tablix-no-select)
+   * @param {EventTarget} target - Event target
+   * @param {Element} [boundary] - Only count elements inside this one (e.g. the row)
+   * @returns {boolean} True when the row should ignore the event
+   */
+  function isInteractiveTarget(target, boundary) {
+    const element = target && target.nodeType === 3 ? target.parentElement : target;
+    if (!element || typeof element.closest !== 'function') return false;
+    const interactive = element.closest(INTERACTIVE_SELECTOR);
+    return !!interactive && (!boundary || boundary.contains(interactive));
+  }
+
+  // Text a spreadsheet would run as a formula
+  const FORMULA_START = /^[=+\-@\t\r]/;
+  // Signed numbers and phone numbers ("-5", "+381 11 123 4567") are data, not formulas
+  const SIGNED_NUMBER = /^[+-][\d\s().,]*$/;
+
+  /**
+   * Format one CSV field (RFC 4180): fields with a comma, quote or line break are quoted.
+   * Text starting like a formula (=, +, -, @) gets a leading ' so a spreadsheet shows it as text.
+   * @param {*} value - Cell value
+   * @returns {string} CSV field
+   */
+  function toCsvField(value) {
+    if (value === null || value === undefined) return '';
+    let text;
+    if (value instanceof Date) {
+      text = isNaN(value.getTime()) ? '' : value.toISOString();
+    } else if (typeof value === 'object') {
+      text = JSON.stringify(value);
+    } else {
+      text = String(value);
+    }
+    if (typeof value === 'string' && FORMULA_START.test(text) && !SIGNED_NUMBER.test(text)) {
+      text = "'" + text;
+    }
+    if (/[",\r\n]/.test(text)) {
+      text = '"' + text.replace(/"/g, '""') + '"';
+    }
+    return text;
+  }
+
+  /**
+   * Check for an object literal ({} or Object.create(null)), also one made in another
+   * frame (its Object.prototype is a different object, with no prototype of its own).
+   * Arrays, DOM nodes, Dates and class instances are not plain objects.
+   * @param {*} value - Value to check
+   * @returns {boolean} True for a plain object
+   */
+  function isPlainObject(value) {
+    if (value === null || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === null || Object.getPrototypeOf(proto) === null;
+  }
+
+  // Keys that would change an object's prototype instead of setting an option
+  const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+  /**
+   * Merge options into defaults without changing either object.
+   * Nested plain objects are merged key by key, so { controls: { position: 'bottom' } }
+   * keeps the other control defaults. Arrays, functions and other values replace the
+   * default as they are. A key set to undefined keeps the default.
+   * @param {Object} defaults - Default options
+   * @param {Object} overrides - Options to apply on top
+   * @returns {Object} New merged options object
+   */
+  function mergeOptions(defaults, overrides) {
+    const result = {
+      ...defaults
+    };
+    if (!isPlainObject(overrides)) return result;
+    Object.keys(overrides).forEach(key => {
+      const value = overrides[key];
+      if (value === undefined || UNSAFE_KEYS.has(key)) return;
+      if (isPlainObject(value)) {
+        result[key] = mergeOptions(isPlainObject(result[key]) ? result[key] : {}, value);
+      } else {
+        result[key] = value;
+      }
+    });
+    return result;
+  }
+
+  // 'YYYY-MM-DD' with nothing after it
+  const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+  /**
+   * Convert a value to a Date.
+   * A date-only string such as '2024-01-01' is read as local midnight, not UTC midnight,
+   * so it shows the same calendar day in every time zone.
+   * @param {Date|string|number} value - Value to convert
+   * @returns {Date} Date (may be an invalid Date)
+   */
+  function toDate(value) {
+    if (value instanceof Date) return value;
+    if (typeof value === 'string') {
+      const match = DATE_ONLY.exec(value.trim());
+      if (match) {
+        return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      }
+    }
+    return new Date(value);
+  }
+
   class Renderer {
     constructor(table) {
       this.table = table;
@@ -153,17 +316,23 @@
     renderTable(data, virtualMode = false) {
       const columns = this.table.columnManager ? this.table.columnManager.getColumns() : this.table.options.columns || [];
       const controlsOptions = this.table.options.controls;
+      // The fixed-height scroll container is used whenever virtual scrolling is on. Its rows are
+      // managed by the VirtualScrollManager only in client mode (see Table._isVirtualScrolling);
+      // in server mode the page rows are rendered here.
       const isVirtualScrollEnabled = this.table.virtualScrollManager && this.table.virtualScrollManager.isEnabled();
+      const virtualRows = this.table._isVirtualScrolling();
 
       // Preserve search input value and focus state before re-rendering
+      // (controls at the top and the bottom each have a search input)
       let preservedSearchValue = '';
-      let searchInputHadFocus = false;
+      let focusedSearchIndex = -1;
       let cursorPosition = 0;
-      const existingSearchInput = this.table.container.querySelector('.tablix-search-input');
-      if (existingSearchInput) {
-        preservedSearchValue = existingSearchInput.value;
-        searchInputHadFocus = document.activeElement === existingSearchInput;
-        cursorPosition = existingSearchInput.selectionStart || 0;
+      const existingSearchInputs = Array.from(this.table.container.querySelectorAll('.tablix-search-input'));
+      if (existingSearchInputs.length) {
+        focusedSearchIndex = existingSearchInputs.indexOf(document.activeElement);
+        const source = existingSearchInputs[Math.max(focusedSearchIndex, 0)];
+        preservedSearchValue = source.value;
+        cursorPosition = source.selectionStart || 0;
       }
 
       // Determine selection attributes
@@ -188,16 +357,20 @@
       // Table
       html += '<table class="tablix-table" style="width:100%; border-collapse:collapse;">';
 
+      // Column sizing (width / minWidth / maxWidth), applied to header and body cells
+      const layouts = columns.map(col => this._getCellLayoutAttributes(col));
+
       // Header
       html += '<thead class="tablix-thead"><tr class="tablix-header-row">';
-      columns.forEach(col => {
+      columns.forEach((col, colIndex) => {
         const isSortable = this._isColumnSortable(col);
         const sortDirection = this._getSortDirection(col.name);
         const sortClass = isSortable ? ' tablix-sortable' : '';
         const sortDirectionClass = sortDirection ? ` tablix-sorted tablix-sorted-${sortDirection}` : '';
-        html += `<th class="tablix-th${sortClass}${sortDirectionClass}" data-column="${col.name}">`;
+        const layout = layouts[colIndex];
+        html += `<th class="tablix-th${sortClass}${sortDirectionClass}${layout.className}" data-column="${this.escapeHtml(col.name)}"${layout.style}>`;
         html += `<div class="tablix-th-content">`;
-        html += `<span class="tablix-th-text">${col.title || col.name}</span>`;
+        html += `<span class="tablix-th-text">${this.escapeHtml(col.title || col.name)}</span>`;
         if (isSortable) {
           html += `<span class="tablix-sort-indicator">`;
           if (sortDirection === 'asc') {
@@ -218,7 +391,7 @@
       html += '<tbody class="tablix-tbody">';
 
       // For virtual scrolling, only render empty structure or limited rows
-      if (isVirtualScrollEnabled && virtualMode) {
+      if (virtualRows && virtualMode) {
         // Empty body for virtual scrolling - rows will be added by VirtualScrollManager
         html += `<tr class="tablix-placeholder-row" style="display: none;"><td colspan="${columns.length}"></td></tr>`;
       } else if (data.length === 0) {
@@ -227,13 +400,13 @@
         data.forEach((row, index) => {
           // Calculate global row index for pagination
           let globalIndex = index;
-          if (this.table.paginationManager && this.table.paginationManager.options.mode === 'client') {
+          if (this.table.paginationManager && this.table.paginationManager.isClientMode()) {
             const currentPage = this.table.paginationManager.currentPage;
             const pageSize = this.table.paginationManager.pageSize;
             globalIndex = (currentPage - 1) * pageSize + index;
           }
           html += `<tr class="tablix-row" data-row-index="${globalIndex}">`;
-          columns.forEach(col => {
+          columns.forEach((col, colIndex) => {
             const cell = row[col.name];
             let renderedCell;
 
@@ -252,7 +425,8 @@
               // Fallback to original renderer logic
               renderedCell = col.renderer ? col.renderer(cell, row) : this.escapeHtml(cell);
             }
-            html += `<td class="tablix-td">${renderedCell}</td>`;
+            const layout = layouts[colIndex];
+            html += `<td class="tablix-td${layout.className}"${layout.style}>${renderedCell}</td>`;
           });
           html += '</tr>';
         });
@@ -280,10 +454,9 @@
 
       // Restore search input value immediately after DOM update
       if (preservedSearchValue) {
-        const newSearchInput = this.table.container.querySelector('.tablix-search-input');
-        if (newSearchInput) {
-          newSearchInput.value = preservedSearchValue;
-        }
+        this.table.container.querySelectorAll('.tablix-search-input').forEach(input => {
+          input.value = preservedSearchValue;
+        });
       }
 
       // Render pagination controls if pagination is enabled
@@ -304,8 +477,9 @@
         this.bindSortEvents();
       }
 
-      // Bind row click events if selection is enabled
-      if (this.table.selectionManager && this.table.selectionManager.options.enabled) {
+      // Bind row click events for selection. The handler checks at click time whether selection
+      // is on, so enableSelection() works without a re-render. Virtual scrolling handles its own clicks.
+      if (this.table.selectionManager && !virtualRows) {
         this.bindRowClickEvents();
       }
 
@@ -315,8 +489,8 @@
       }
 
       // Restore focus AFTER all event binding is complete
-      if (searchInputHadFocus) {
-        const newSearchInput = this.table.container.querySelector('.tablix-search-input');
+      if (focusedSearchIndex >= 0) {
+        const newSearchInput = this.table.container.querySelectorAll('.tablix-search-input')[focusedSearchIndex];
         if (newSearchInput) {
           // Use requestAnimationFrame to ensure focus happens after all DOM operations
           requestAnimationFrame(() => {
@@ -339,7 +513,9 @@
       }
       const paginationManager = this.table.paginationManager;
       const info = paginationManager.getInfo();
-      if (!paginationManager.options.enabled && paginationManager.options.enabled !== undefined) {
+
+      // Pagination turned off, or virtual scrolling shows all rows in one list
+      if (!paginationManager.isEnabled()) {
         paginationContainer.innerHTML = '';
         return;
       }
@@ -468,10 +644,7 @@
      * Escape HTML to prevent XSS attacks
      */
     escapeHtml(text) {
-      if (text == null) return '';
-      const div = document.createElement('div');
-      div.textContent = text.toString();
-      return div.innerHTML;
+      return escapeHtml(text);
     }
 
     /**
@@ -502,8 +675,9 @@
       // Left side controls
       html += '<div class="tablix-controls-left">';
 
-      // Pagination controls
-      if (controlsOptions.pagination && this.table.paginationManager) {
+      // Pagination controls (not when pagination is turned off)
+      const paginationOn = this.table.paginationManager && this.table.paginationManager.isEnabled();
+      if (controlsOptions.pagination && paginationOn) {
         html += '<div class="tablix-control-group tablix-pagination-controls">';
         html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="firstPage">${this.table.t('pagination.first')}</button>`;
         html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="prevPage">${this.table.t('pagination.previous')}</button>`;
@@ -513,12 +687,15 @@
       }
 
       // Page size control
-      if (controlsOptions.pageSize && this.table.paginationManager) {
+      if (controlsOptions.pageSize && paginationOn) {
         const pageSizeOptions = this.table.paginationManager.options.pageSizeOptions;
         const currentPageSize = this.table.paginationManager.pageSize;
+
+        // Controls can be at the top and the bottom, and a page can have several tables
+        const pageSizeId = `${this.table._uid}-page-size-${position}`;
         html += '<div class="tablix-control-group tablix-page-size-group">';
-        html += `<label for="tablix-page-size-select">${this.table.t('general.show')}:</label>`;
-        html += '<select class="tablix-page-size-select" id="tablix-page-size-select">';
+        html += `<label for="${pageSizeId}">${this.table.t('general.show')}:</label>`;
+        html += `<select class="tablix-page-size-select" id="${pageSizeId}">`;
         pageSizeOptions.forEach(size => {
           const selected = size === currentPageSize ? ' selected' : '';
           html += `<option value="${size}"${selected}>${size}</option>`;
@@ -534,6 +711,13 @@
         html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="refresh" title="${this.table.t('controls.refresh')}">⟳</button>`;
         html += '</div>';
       }
+
+      // Export control: CSV of every row that passes the filters and search
+      if (controlsOptions.export) {
+        html += '<div class="tablix-control-group tablix-export-group">';
+        html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="export" title="${this.escapeHtml(this.table.t('controls.export'))}">CSV</button>`;
+        html += '</div>';
+      }
       html += '</div>'; // Close left controls
 
       // Right side controls
@@ -544,11 +728,12 @@
         // Use localized placeholder or provided one
         const placeholderText = searchOptions.placeholder || this.table.t('search.placeholder');
         html += '<div class="tablix-control-group tablix-search-group">';
-        html += `<input type="text" 
-                      class="tablix-search-input" 
-                      id="tablix-search-input" 
+        html += `<input type="text"
+                      class="tablix-search-input"
+                      id="${this.table._uid}-search-${position}"
                       name="table-search"
-                      placeholder="${placeholderText}" />`;
+                      aria-label="${this.escapeHtml(placeholderText)}"
+                      placeholder="${this.escapeHtml(placeholderText)}" />`;
         html += `<button type="button" class="tablix-btn tablix-search-clear" title="${this.table.t('search.clear')}" style="display: none;">✕</button>`;
         html += '</div>';
       }
@@ -566,9 +751,8 @@
       const wrapper = this.table.container.querySelector('.tablix-wrapper');
       if (!wrapper) return;
 
-      // Page size selector
-      const pageSizeSelect = wrapper.querySelector('.tablix-page-size-select');
-      if (pageSizeSelect) {
+      // Page size selectors of the controls (top and bottom); the pagination bar binds its own
+      wrapper.querySelectorAll('.tablix-controls .tablix-page-size-select').forEach(pageSizeSelect => {
         pageSizeSelect.addEventListener('change', async e => {
           try {
             const newPageSize = parseInt(e.target.value);
@@ -577,7 +761,7 @@
             console.error('Failed to change page size:', error);
           }
         });
-      }
+      });
 
       // Control buttons
       wrapper.addEventListener('click', async e => {
@@ -627,11 +811,8 @@
         } catch (error) {
           console.error('Custom refresh failed:', error);
         }
-      } else if (this.table.paginationManager && this.table.paginationManager.options.mode === 'server') {
-        // Server-side refresh
-        await this.table.paginationManager.refreshTable();
       } else {
-        // Client-side refresh - just re-render current data
+        // Server mode reloads the current page from the server; client mode re-renders current data
         await this.table.refreshTable();
       }
       this.table.eventManager.trigger('afterRefresh');
@@ -642,31 +823,11 @@
      */
     handleExport() {
       const data = this.table.getData();
-      const columns = this.table.options.columns || [];
-
-      // Simple CSV export
-      let csv = columns.map(col => col.title || col.name).join(',') + '\n';
-      data.forEach(row => {
-        const values = columns.map(col => {
-          const value = row[col.name];
-
-          // Handle complex objects
-          if (typeof value === 'object' && value !== null && !(value instanceof Date)) {
-            return `"${JSON.stringify(value).replace(/"/g, '""')}"`;
-          }
-
-          // Simple CSV escaping for strings
-          if (typeof value === 'string' && value.includes(',')) {
-            return `"${value.replace(/"/g, '""')}"`;
-          }
-          return value;
-        });
-        csv += values.join(',') + '\n';
-      });
+      const csv = this.buildCsv(data);
 
       // Download CSV
       const blob = new Blob([csv], {
-        type: 'text/csv'
+        type: 'text/csv;charset=utf-8'
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -680,6 +841,22 @@
         data,
         format: 'csv'
       });
+    }
+
+    /**
+     * Build CSV text (RFC 4180) for rows: a header line with the column titles, then one line per row
+     * @param {Array} data - Rows to export
+     * @returns {string} CSV text, starting with a UTF-8 byte order mark
+     */
+    buildCsv(data) {
+      const columns = this.table.options.columns || [];
+      const lines = [columns.map(col => toCsvField(col.title || col.name))];
+      data.forEach(row => {
+        lines.push(columns.map(col => toCsvField(row[col.name])));
+      });
+
+      // The byte order mark makes Excel read the file as UTF-8 (č, ć, š, ž, đ)
+      return '\uFEFF' + lines.map(fields => fields.join(',')).join('\r\n') + '\r\n';
     }
 
     /**
@@ -721,14 +898,19 @@
       const tbody = this.table.container.querySelector('.tablix-tbody');
       if (!tbody) return;
       tbody.addEventListener('click', e => {
+        const selectionManager = this.table.selectionManager;
+        if (!selectionManager || !selectionManager.options.enabled) return;
         const row = e.target.closest('.tablix-row');
         if (!row || row.classList.contains('tablix-empty-row')) return;
+
+        // Links, buttons and form fields in a cell keep working and do not select the row
+        if (isInteractiveTarget(e.target, row)) return;
         const globalRowIndex = parseInt(row.dataset.rowIndex, 10);
         if (isNaN(globalRowIndex)) return;
 
         // Convert global index to local index for current page data
         let localRowIndex = globalRowIndex;
-        if (this.table.paginationManager && this.table.paginationManager.options.mode === 'client') {
+        if (this.table.paginationManager && this.table.paginationManager.isClientMode()) {
           const currentPage = this.table.paginationManager.currentPage;
           const pageSize = this.table.paginationManager.pageSize;
           localRowIndex = globalRowIndex - (currentPage - 1) * pageSize;
@@ -783,7 +965,7 @@
           arrow.classList.remove('tablix-sort-none', 'tablix-sort-asc', 'tablix-sort-desc');
           arrow.classList.add(`tablix-sort-${currentSort.direction}`);
           arrow.textContent = currentSort.direction === 'asc' ? '↑' : '↓';
-          arrow.setAttribute('aria-label', `${this.table.t('sort.sorted')}${currentSort.direction === 'asc' ? this.table.t('sort.sortedAscending') : this.table.t('sort.sortedDescending')}`);
+          arrow.setAttribute('aria-label', currentSort.direction === 'asc' ? this.table.t('sort.sortedAscending') : this.table.t('sort.sortedDescending'));
           arrow.removeAttribute('data-sort-order');
         } else {
           // Column is not sorted
@@ -794,6 +976,21 @@
           arrow.removeAttribute('data-sort-order');
         }
       });
+    }
+
+    /**
+     * Get the column sizing class and style as ready-to-insert attribute fragments
+     * @returns {{className: string, style: string}} e.g. { className: ' tablix-col-sized', style: ' style="width:60px"' }
+     */
+    _getCellLayoutAttributes(column) {
+      const layout = this.table.columnManager ? this.table.columnManager.getCellLayout(column) : {
+        className: '',
+        style: ''
+      };
+      return {
+        className: layout.className ? ` ${layout.className}` : '',
+        style: layout.style ? ` style="${layout.style}"` : ''
+      };
     }
 
     /**
@@ -818,6 +1015,10 @@
       this.events = {};
     }
     on(event, callback) {
+      if (typeof callback !== 'function') {
+        console.warn(`TablixJS: listener for "${event}" must be a function.`);
+        return;
+      }
       if (!this.events[event]) this.events[event] = [];
       this.events[event].push(callback);
     }
@@ -836,8 +1037,33 @@
         this.events = {};
       }
     }
+
+    /**
+     * Call every listener of an event.
+     * A listener that throws (or returns a rejected promise) is logged and does not
+     * stop the other listeners or the table operation that triggered the event.
+     * @returns {boolean} false when a listener threw, true otherwise
+     */
     trigger(event, payload) {
-      (this.events[event] || []).forEach(cb => cb(payload));
+      const listeners = this.events[event];
+      if (!listeners || listeners.length === 0) return true;
+      let completed = true;
+      // Copy, so a listener that calls on()/off() does not change this loop
+      listeners.slice().forEach(callback => {
+        try {
+          const result = callback(payload);
+          if (result && typeof result.then === 'function') {
+            result.then(undefined, error => this._reportListenerError(event, error));
+          }
+        } catch (error) {
+          completed = false;
+          this._reportListenerError(event, error);
+        }
+      });
+      return completed;
+    }
+    _reportListenerError(event, error) {
+      console.error(`TablixJS: error in "${event}" event listener:`, error);
     }
   }
 
@@ -884,15 +1110,28 @@
     }
 
     /**
+     * Whether the rows are paged in the browser. When the table loads from the server
+     * (pagination, sorting or filtering in server mode), the server sends one page at a time
+     * and its totalRows counts the rows.
+     * @returns {boolean}
+     */
+    isClientMode() {
+      const serverTable = !!(this.table && typeof this.table._isServerMode === 'function' && this.table._isServerMode());
+      return this.options.mode === 'client' && !serverTable;
+    }
+
+    /**
      * Update pagination information based on current data
      */
     updatePaginationInfo(totalRows = null) {
-      if (this.options.mode === 'client') {
+      if (this.isClientMode()) {
         // For client-side pagination, calculate from filtered data
         this.totalRows = this.table.dataManager.filteredData.length;
       } else {
-        // For server-side pagination, total rows should be provided
-        this.totalRows = totalRows || this.totalRows;
+        // For server-side pagination, total rows should be provided (0 is a valid total)
+        if (totalRows !== null && totalRows !== undefined) {
+          this.totalRows = totalRows;
+        }
       }
       this.totalPages = Math.ceil(this.totalRows / this.pageSize) || 1;
 
@@ -911,7 +1150,7 @@
      * For server-side: return cached data or trigger load
      */
     async getPageData() {
-      if (this.options.mode === 'client') {
+      if (this.isClientMode()) {
         return this.getClientPageData();
       } else {
         return await this.getServerPageData();
@@ -922,6 +1161,10 @@
      * Get page data for client-side pagination
      */
     getClientPageData() {
+      // Pagination turned off: every row is on the one page
+      if (!this.isEnabled()) {
+        return this.table.dataManager.filteredData;
+      }
       const start = (this.currentPage - 1) * this.pageSize;
       const end = start + this.pageSize;
       return this.table.dataManager.filteredData.slice(start, end);
@@ -932,7 +1175,7 @@
      * Returns the data that is currently displayed on the page
      */
     getCurrentPageData() {
-      if (this.options.mode === 'client') {
+      if (this.isClientMode()) {
         return this.getClientPageData();
       } else {
         // For server-side pagination, return the currently cached data
@@ -956,6 +1199,10 @@
      * Navigate to specific page
      */
     async goToPage(pageNumber) {
+      // With pagination turned off there is only one page
+      if (!this.isEnabled()) {
+        return;
+      }
       const targetPage = Math.max(1, Math.min(pageNumber, this.totalPages));
       if (targetPage === this.currentPage) {
         return;
@@ -1029,32 +1276,52 @@
      * Change page size
      */
     async changePageSize(newPageSize) {
+      newPageSize = Number(newPageSize);
+      if (!Number.isInteger(newPageSize) || newPageSize < 1) {
+        console.warn(`TablixJS: invalid page size "${newPageSize}"`);
+        return;
+      }
       if (newPageSize === this.pageSize) {
         return;
       }
       const oldPageSize = this.pageSize;
-      this.pageSize = newPageSize;
+      const oldPage = this.currentPage;
 
       // Try to maintain current position in the dataset
-      const currentRow = (this.currentPage - 1) * oldPageSize;
+      const currentRow = (oldPage - 1) * oldPageSize;
       const newPage = Math.floor(currentRow / newPageSize) + 1;
+      this.table.eventManager.trigger('beforePageSizeChange', {
+        oldPageSize,
+        newPageSize,
+        oldPage,
+        newPage
+      });
+      this.pageSize = newPageSize;
+      this.currentPage = newPage;
       this.updatePaginationInfo();
 
       // Update state manager
       if (this.table.stateManager) {
         this.table.stateManager.updatePagination({
           pageSize: newPageSize,
-          page: newPage
+          page: this.currentPage
         });
       }
-      this.table.eventManager.trigger('beforePageSizeChange', {
-        oldPageSize,
-        newPageSize: this.pageSize,
-        oldPage: this.currentPage,
-        newPage
-      });
-      this.currentPage = newPage;
-      await this.table.refreshTable();
+      try {
+        await this.table.refreshTable();
+      } catch (error) {
+        // Loading failed (server mode): keep showing the old page size and page
+        this.pageSize = oldPageSize;
+        this.currentPage = oldPage;
+        this.updatePaginationInfo();
+        if (this.table.stateManager) {
+          this.table.stateManager.updatePagination({
+            pageSize: oldPageSize,
+            page: oldPage
+          });
+        }
+        throw error;
+      }
       this.table.eventManager.trigger('afterPageSizeChange', {
         oldPageSize,
         newPageSize: this.pageSize,
@@ -1063,9 +1330,10 @@
     }
 
     /**
-     * Reset pagination to first page (useful after filtering/sorting)
+     * Go back to the first page and recount the pages, without rendering
+     * (the caller renders once when its whole change is done)
      */
-    async resetToFirstPage() {
+    resetPage() {
       this.currentPage = 1;
       this.updatePaginationInfo();
 
@@ -1075,8 +1343,13 @@
           page: 1
         });
       }
+    }
 
-      // Use table's refreshTable instead of local method
+    /**
+     * Reset pagination to first page and render
+     */
+    async resetToFirstPage() {
+      this.resetPage();
       await this.table.refreshTable();
     }
 
@@ -1138,10 +1411,24 @@
     }
 
     /**
-     * Enable/disable pagination
+     * Check whether rows are split into pages.
+     * Not with virtual scrolling (client mode): it shows all rows in one scrolling list.
+     */
+    isEnabled() {
+      if (this.options.enabled === false) {
+        return false;
+      }
+      return !(this.table && typeof this.table._isVirtualScrolling === 'function' && this.table._isVirtualScrolling());
+    }
+
+    /**
+     * Enable/disable pagination.
+     * Disabled pagination shows every row; the caller re-renders the table.
      */
     setEnabled(enabled) {
       this.options.enabled = enabled;
+      // Back to page 1, so row numbering starts at the first row in both states
+      this.resetPage();
       this.table.renderer.renderPagination();
     }
 
@@ -1149,25 +1436,36 @@
      * Switch between client and server mode
      */
     async setMode(mode, serverDataLoader = null) {
+      if (mode !== 'client' && mode !== 'server') {
+        throw new Error(`TablixJS: pagination mode must be "client" or "server", got "${mode}"`);
+      }
       if (mode === this.options.mode) {
         return;
       }
+      const loader = serverDataLoader || this.options.serverDataLoader;
+      if (mode === 'server' && typeof loader !== 'function') {
+        throw new Error('TablixJS: server pagination needs a serverDataLoader function');
+      }
       this.options.mode = mode;
-      if (mode === 'server' && serverDataLoader) {
-        this.options.serverDataLoader = serverDataLoader;
+      if (mode === 'server') {
+        this.options.serverDataLoader = loader;
+      } else {
+        // Client mode counts the rows it has; the server total no longer applies
+        this.table.dataManager.serverTotalRows = null;
       }
 
-      // Reset to first page when switching modes
-      this.currentPage = 1;
-      this.updatePaginationInfo();
-
-      // Update state manager
-      if (this.table.stateManager) {
-        this.table.stateManager.updatePagination({
-          page: 1
-        });
+      // The table reads the mode and loader from its own options to decide where rows come from
+      const tableOptions = this.table.options.pagination;
+      if (tableOptions && typeof tableOptions === 'object') {
+        tableOptions.mode = mode;
+        if (mode === 'server') {
+          tableOptions.serverDataLoader = loader;
+        }
       }
-      await this.table.refreshTable();
+
+      // Back to page 1 and render once: client mode rebuilds the rows it has,
+      // server mode loads the first page
+      await this.table._applyDataState();
     }
   }
 
@@ -1235,13 +1533,11 @@
         // Reset to first page when sorting changes
         this.table.stateManager.resetPage();
       }
-      if (this.options.mode === 'server') {
-        // Server mode - update will be triggered by refreshTable via unified loader
-        await this.table.refreshTable();
-      } else {
-        // Client mode - apply sorting locally
-        this._applySorting();
-        await this.table.refreshTable();
+
+      // Client mode rebuilds the rows (filters, search, then this sort); server mode sends one request
+      await this.table._applyDataState();
+      if (this.table._destroyed) {
+        return;
       }
 
       // Update UI
@@ -1296,22 +1592,30 @@
     }
 
     /**
-     * Apply current sort to filtered data
+     * Sort rows by the current sort, in place, and return them.
+     * With no sort the rows keep the order they came in (the original order).
+     * @param {Array} rows - Rows to sort (DataManager passes its own copy)
+     * @returns {Array} The same array, sorted
+     */
+    sortRows(rows) {
+      if (!this.currentSort) return rows;
+      const {
+        column: columnName,
+        direction
+      } = this.currentSort;
+      // Support both 'name' and 'key' properties for column identification
+      const columns = this.table.options.columns || [];
+      const column = columns.find(col => col.name === columnName || col.key === columnName);
+      const factor = direction === 'desc' ? -1 : 1;
+      return rows.sort((a, b) => factor * this._compareValues(a[columnName], b[columnName], column));
+    }
+
+    /**
+     * Apply current sort to the shown rows
+     * @deprecated The table sorts through DataManager.recompute()
      */
     _applySorting() {
-      if (!this.currentSort) return;
-      const columns = this.table.options.columns || [];
-      this.table.dataManager.filteredData.sort((a, b) => {
-        // Support both 'name' and 'key' properties for column identification
-        const column = columns.find(col => col.name === this.currentSort.column || col.key === this.currentSort.column);
-        const comparison = this._compareValues(a[this.currentSort.column], b[this.currentSort.column], column);
-        return this.currentSort.direction === 'desc' ? -comparison : comparison;
-      });
-
-      // Reset pagination to first page after sorting
-      if (this.table.paginationManager) {
-        this.table.paginationManager.resetToFirstPage();
-      }
+      this.sortRows(this.table.dataManager.filteredData);
     }
 
     /**
@@ -1418,26 +1722,19 @@
      */
     async clearSorting() {
       this.currentSort = null;
-      if (this.options.mode === 'server') {
-        // Reload data without sorting
-        if (this.options.serverSortLoader) {
-          try {
-            const result = await this.options.serverSortLoader({
-              sort: null,
-              filters: this.table.dataManager.currentFilters,
-              page: this.table.paginationManager ? this.table.paginationManager.currentPage : 1,
-              pageSize: this.table.paginationManager ? this.table.paginationManager.pageSize : 10
-            });
-            this.table.dataManager.setServerData(result.data, result.totalRows);
-          } catch (error) {
-            console.error('Failed to clear server sorting:', error);
-          }
-        }
+
+      // Server requests read the sort from the state manager: clear it there too
+      if (this.table.stateManager) {
+        this.table.stateManager.updateSort(null);
+        this.table.stateManager.resetPage();
       }
 
-      // Update UI and refresh table
+      // Client mode restores the original order; server mode sends one request without sort
+      await this.table._applyDataState();
+      if (this.table._destroyed) {
+        return;
+      }
       this.table.renderer.updateSortIndicators(null);
-      await this.table.refreshTable();
       this.table.eventManager.trigger('afterSort', {
         currentSort: null
       });
@@ -1490,12 +1787,18 @@
    * - Custom renderer priority over formatting
    * - Extensible design for future format types
    * - Performance-optimized with cached formatters
+   * - Column sizing via width / minWidth / maxWidth
    */
+
+
+  // Special `width` value that shrinks a column to fit its content
+  const FIT_CONTENT = 'fit-content';
+  const SIZE_PROPS = ['width', 'minWidth', 'maxWidth'];
   class ColumnManager {
     constructor(table) {
       this.table = table;
       this.columns = [];
-      this.formatters = new Map(); // Cache for compiled formatters
+      this.formatters = new Map(); // Cache for compiled formatters, keyed by column object
       this.supportedFormats = ['text', 'date', 'currency', 'number', 'percent'];
     }
 
@@ -1534,7 +1837,82 @@
       if (!prepared.title) {
         prepared.title = prepared.name;
       }
+
+      // Normalize sizing options (numbers become px, invalid values are dropped)
+      SIZE_PROPS.forEach(prop => {
+        if (prepared[prop] == null) return;
+        const size = this.normalizeSize(prepared[prop]);
+        if (size === null) {
+          console.warn(`TablixJS: Invalid ${prop} '${prepared[prop]}' for column '${prepared.name}'. Ignoring it.`);
+          delete prepared[prop];
+        } else {
+          prepared[prop] = size;
+        }
+      });
       return prepared;
+    }
+
+    /**
+     * Normalize a column size value into a CSS length
+     * @param {number|string} value - e.g. 120, '120', '120px', '20%', '10rem', 'fit-content'
+     * @returns {string|null} CSS value, or null if the value is not usable
+     */
+    normalizeSize(value) {
+      if (typeof value === 'number') {
+        return Number.isFinite(value) && value >= 0 ? `${value}px` : null;
+      }
+      if (typeof value !== 'string') return null;
+      const size = value.trim();
+      if (size === '') return null;
+      if (/^\d+(\.\d+)?$/.test(size)) return `${size}px`;
+      if (size.toLowerCase() === FIT_CONTENT) return FIT_CONTENT;
+
+      // The value ends up in a style attribute: never let it add declarations or break out
+      if (/[;{}<>"'\\]/.test(size)) return null;
+      if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && !CSS.supports('width', size)) {
+        return null;
+      }
+      return size;
+    }
+
+    /**
+     * Get the class names and inline style to apply to a column's header and body cells
+     * @param {Object} column - Prepared column definition
+     * @returns {{className: string, style: string}} Space-separated classes and CSS text (both may be empty)
+     */
+    getCellLayout(column) {
+      const {
+        width,
+        minWidth,
+        maxWidth
+      } = column || {};
+      const fit = width === FIT_CONTENT;
+      // Keywords like 'auto' or 'none' don't limit the column
+      const isLength = size => Boolean(size) && !/^[a-z-]+$/i.test(size);
+      const styles = [];
+      if (fit) {
+        // A minimal width plus nowrap makes the table give this column exactly what its content needs
+        styles.push('width:1%', 'white-space:nowrap');
+      } else if (width) {
+        styles.push(`width:${width}`);
+        // A fixed width is also the minimum: otherwise a narrow container squeezes the column
+        // (breaking its content anywhere) instead of letting the table scroll horizontally
+        if (!minWidth && isLength(width) && !width.includes('%')) {
+          styles.push(`min-width:${width}`);
+        }
+      } else if (isLength(maxWidth)) {
+        // Browsers don't clamp table cells to max-width when they spread spare table width
+        // across columns, so a column with only maxWidth takes it as its width
+        styles.push(`width:${maxWidth}`);
+      }
+      if (minWidth) styles.push(`min-width:${minWidth}`);
+      if (maxWidth) styles.push(`max-width:${maxWidth}`);
+      const constrained = !fit && (isLength(width) || isLength(maxWidth));
+      return {
+        // tablix-col-sized lets long content wrap inside the configured width (see table-core.css)
+        className: constrained ? 'tablix-col-sized' : '',
+        style: styles.join(';')
+      };
     }
 
     /**
@@ -1542,11 +1920,13 @@
      */
     compileFormatters() {
       this.formatters.clear();
+
+      // Keyed by the column object: several columns may show the same field with different formats
       this.columns.forEach(column => {
         if (column.format) {
           const formatter = this.createFormatter(column);
           if (formatter) {
-            this.formatters.set(column.name, formatter);
+            this.formatters.set(column, formatter);
           }
         }
       });
@@ -1589,12 +1969,11 @@
     formatCellValue(column, value, row) {
       // Support both column object (new) and column name (backwards compatibility)
       const columnObj = typeof column === 'string' ? this.getColumn(column) : column;
-      const columnName = columnObj ? columnObj.name : column;
+      const formatter = columnObj ? this.formatters.get(columnObj) : undefined;
 
       // Priority 1: Custom renderer (overrides everything)
       if (columnObj && columnObj.renderer) {
         // If renderer wants formatted value, provide it
-        const formatter = this.formatters.get(columnName);
         const formattedValue = formatter ? formatter(value) : value;
         const result = columnObj.renderer(value, row, formattedValue);
         return {
@@ -1604,7 +1983,6 @@
       }
 
       // Priority 2: Format using cached formatter
-      const formatter = this.formatters.get(columnName);
       if (formatter) {
         return {
           value: formatter(value),
@@ -1660,7 +2038,7 @@
     formatDate(value, locale, options = {}) {
       if (value == null) return '';
       try {
-        const date = value instanceof Date ? value : new Date(value);
+        const date = toDate(value);
         if (isNaN(date.getTime())) {
           return String(value); // Return original if invalid date
         }
@@ -1765,7 +2143,6 @@
 
       // You would extend createFormatter method to handle this
       // This is a placeholder for future plugin architecture
-      console.log(`TablixJS: Custom format '${formatType}' registered.`);
     }
 
     /**
@@ -1809,41 +2186,51 @@
       this.columnFilters = new Map(); // { columnName: { type, config, isActive } }
 
       // Supported filter operators
+      // labelKey is the translation key shown in the filter UI; label is the fallback text
       this.operators = {
         'none': {
           label: 'None',
+          labelKey: 'filter.none',
           apply: () => true
         },
         'isEmpty': {
           label: 'Is empty',
+          labelKey: 'filter.isEmpty',
           apply: value => value === null || value === undefined || value === ''
         },
         'isNotEmpty': {
           label: 'Is not empty',
+          labelKey: 'filter.isNotEmpty',
           apply: value => value !== null && value !== undefined && value !== ''
         },
         'equals': {
           label: 'Is equal to',
+          labelKey: 'filter.equals',
           apply: (value, filterValue) => String(value).toLowerCase() === String(filterValue).toLowerCase()
         },
         'notEquals': {
           label: 'Is not equal to',
+          labelKey: 'filter.notEquals',
           apply: (value, filterValue) => String(value).toLowerCase() !== String(filterValue).toLowerCase()
         },
         'beginsWith': {
           label: 'Begins with',
+          labelKey: 'filter.startsWith',
           apply: (value, filterValue) => String(value).toLowerCase().startsWith(String(filterValue).toLowerCase())
         },
         'endsWith': {
           label: 'Ends with',
+          labelKey: 'filter.endsWith',
           apply: (value, filterValue) => String(value).toLowerCase().endsWith(String(filterValue).toLowerCase())
         },
         'contains': {
           label: 'Contains',
+          labelKey: 'filter.contains',
           apply: (value, filterValue) => String(value).toLowerCase().includes(String(filterValue).toLowerCase())
         },
         'notContains': {
           label: 'Does not contain',
+          labelKey: 'filter.notContains',
           apply: (value, filterValue) => !String(value).toLowerCase().includes(String(filterValue).toLowerCase())
         }
       };
@@ -1888,13 +2275,11 @@
         // Reset to first page when filters change
         this.table.stateManager.resetPage();
       }
-      if (this.options.mode === 'server') {
-        // Server mode - update will be triggered by refreshTable via unified loader
-        await this.table.refreshTable();
-      } else {
-        // Client mode - apply filter locally
-        this._filterClient();
-        await this.table.refreshTable();
+
+      // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+      await this.table._applyDataState();
+      if (this.table._destroyed) {
+        return;
       }
 
       // Update UI indicators
@@ -1928,11 +2313,11 @@
         this.table.stateManager.updateFilters(this.getActiveFilters());
         this.table.stateManager.resetPage();
       }
-      if (this.options.mode === 'server') {
-        await this.table.refreshTable();
-      } else {
-        this._filterClient();
-        await this.table.refreshTable();
+
+      // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+      await this.table._applyDataState();
+      if (this.table._destroyed) {
+        return;
       }
       this.updateFilterIndicators();
       this.table.eventManager.trigger('afterFilter', {
@@ -1961,11 +2346,11 @@
         this.table.stateManager.updateFilters({});
         this.table.stateManager.resetPage();
       }
-      if (this.options.mode === 'server') {
-        await this.table.refreshTable();
-      } else {
-        this._filterClient();
-        await this.table.refreshTable();
+
+      // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+      await this.table._applyDataState();
+      if (this.table._destroyed) {
+        return;
       }
       this.updateFilterIndicators();
       this.table.eventManager.trigger('afterFilter', {
@@ -2073,27 +2458,29 @@
     }
 
     /**
+     * Keep the rows that pass every active column filter
+     * @param {Array} rows - Rows to filter (not changed)
+     * @returns {Array} The same array when no filter is active, otherwise a new one
+     */
+    filterRows(rows) {
+      const activeFilters = Object.entries(this.getActiveFilters());
+      if (activeFilters.length === 0) {
+        return rows;
+      }
+      return rows.filter(row => {
+        return activeFilters.every(([columnName, filterConfig]) => {
+          return this._testRowAgainstFilter(row, columnName, filterConfig);
+        });
+      });
+    }
+
+    /**
      * Client-side filtering
+     * @deprecated The table filters through DataManager.recompute()
      * @private
      */
     _filterClient() {
-      const originalData = this.table.dataManager.originalData;
-      const activeFilters = this.getActiveFilters();
-      let filteredData;
-      if (Object.keys(activeFilters).length === 0) {
-        // No filters, show all data
-        filteredData = [...originalData];
-      } else {
-        // Apply all active filters
-        filteredData = originalData.filter(row => {
-          return Object.entries(activeFilters).every(([columnName, filterConfig]) => {
-            return this._testRowAgainstFilter(row, columnName, filterConfig);
-          });
-        });
-      }
-
-      // Update DataManager with filtered data
-      this.table.dataManager.setFilteredData(filteredData);
+      this.table.dataManager.recompute();
     }
 
     /**
@@ -2365,6 +2752,9 @@
           thContent.appendChild(filterIndicator);
         }
       });
+
+      // A re-render (page change, sort, new data) rebuilds the headers: mark active filters again
+      this.filterManager.updateFilterIndicators();
     }
 
     /**
@@ -2422,7 +2812,7 @@
       const currentFilter = this.filterManager.getColumnFilter(columnName);
       return `
       <div class="tablix-filter-dropdown-header">
-        <h4>${this.table.t('filter.filter')}: ${columnName}</h4>
+        <h4>${this.table.t('filter.filter')}: ${this.escapeHtml(columnName)}</h4>
         <button class="tablix-filter-close" type="button">×</button>
       </div>
       
@@ -2467,19 +2857,24 @@
         const message = hasComplexData ? this.table.t('filter.complexDataNotSupported') || 'Value filtering is not available for columns with complex data. Use Condition filtering instead.' : this.table.t('filter.noValuesAvailable');
         return `<p class="tablix-filter-empty">${message}</p>`;
       }
+      const safeColumnName = this.escapeHtml(columnName);
+      // A table shows one filter dropdown at a time: the table's id prefix keeps ids unique
+      // on the page (a column name may also contain characters an id cannot have)
+      const idPrefix = `${this.table._uid}-filter`;
       let html = `
       <div class="tablix-filter-search">
-        <input type="text" 
-               id="tablix-filter-search-${columnName}" 
-               name="filter-search-${columnName}"
-               placeholder="${this.table.t('filter.searchValues')}" 
+        <input type="text"
+               id="${idPrefix}-search"
+               name="filter-search-${safeColumnName}"
+               placeholder="${this.escapeHtml(this.table.t('filter.searchValues'))}"
+               aria-label="${this.escapeHtml(this.table.t('filter.searchValues'))}"
                class="tablix-filter-search-input">
       </div>
       <div class="tablix-filter-select-all">
         <label>
-          <input type="checkbox" 
-                 id="tablix-filter-select-all-${columnName}" 
-                 name="filter-select-all-${columnName}"
+          <input type="checkbox"
+                 id="${idPrefix}-select-all"
+                 name="filter-select-all-${safeColumnName}"
                  class="tablix-filter-select-all-checkbox"> ${this.table.t('filter.selectAll')}
         </label>
       </div>
@@ -2487,12 +2882,12 @@
     `;
       uniqueValues.forEach((value, index) => {
         const isChecked = selectedValues.includes(value);
-        const valueId = `tablix-filter-value-${columnName}-${index}`;
+        const valueId = `${idPrefix}-value-item-${index}`;
         html += `
         <label class="tablix-filter-value-item">
-          <input type="checkbox" 
-                 id="${valueId}" 
-                 name="filter-value-${columnName}" 
+          <input type="checkbox"
+                 id="${valueId}"
+                 name="filter-value-${safeColumnName}"
                  value="${this.escapeHtml(value)}" 
                  ${isChecked ? 'checked' : ''}>
           <span class="tablix-filter-value-text">${this.escapeHtml(value)}</span>
@@ -2534,23 +2929,28 @@
     renderConditionRow(condition, index) {
       const operators = this.filterManager.getOperators();
       const needsValue = condition.operator && !['none', 'isEmpty', 'isNotEmpty'].includes(condition.operator);
+      const idPrefix = `${this.table._uid}-filter`;
       let html = `
       <div class="tablix-filter-condition" data-index="${index}">
-        <select class="tablix-filter-operator" 
-                id="tablix-filter-operator-${index}" 
-                name="filter-operator-${index}">
+        <select class="tablix-filter-operator"
+                id="${idPrefix}-operator-${index}"
+                name="filter-operator-${index}"
+                aria-label="${this.escapeHtml(this.table.t('filter.filterByCondition'))}">
     `;
       Object.entries(operators).forEach(([key, op]) => {
         const selected = condition.operator === key ? ' selected' : '';
-        html += `<option value="${key}"${selected}>${op.label}</option>`;
+        // Built-in operators have a translation key; custom ones may only have a label
+        const label = op.labelKey ? this.table.t(op.labelKey) : op.label;
+        html += `<option value="${this.escapeHtml(key)}"${selected}>${this.escapeHtml(label)}</option>`;
       });
       html += `
         </select>
-        <input type="text" 
-               id="tablix-filter-value-${index}" 
+        <input type="text"
+               id="${idPrefix}-value-${index}"
                name="filter-value-${index}"
-               class="tablix-filter-value" 
-               placeholder="${this.table.t('filter.value')}" 
+               class="tablix-filter-value"
+               aria-label="${this.escapeHtml(this.table.t('filter.value'))}"
+               placeholder="${this.escapeHtml(this.table.t('filter.value'))}"
                value="${this.escapeHtml(condition.value || '')}"
                ${needsValue ? '' : 'disabled'}>
         <button class="tablix-filter-remove-condition" 
@@ -2765,7 +3165,9 @@
      */
     addCondition(conditionPanel) {
       const conditionsContainer = conditionPanel.querySelector('.tablix-filter-conditions');
-      const newIndex = conditionsContainer.children.length;
+      // After a removed row the count may already be in use: number after the highest index
+      const indexes = Array.from(conditionsContainer.querySelectorAll('.tablix-filter-condition')).map(row => Number(row.dataset.index) || 0);
+      const newIndex = indexes.length ? Math.max(...indexes) + 1 : 0;
       const conditionHtml = this.renderConditionRow({
         operator: 'none',
         value: ''
@@ -2818,7 +3220,14 @@
       } else {
         filterConfig = this.collectConditionFilter(dropdown);
       }
-      await this.filterManager.applyFilter(columnName, filterConfig);
+      try {
+        await this.filterManager.applyFilter(columnName, filterConfig);
+      } catch (error) {
+        // Called from a button click: nobody else would see a failed server load.
+        // The dropdown stays open so the user can try again.
+        console.error('TablixJS: applying the filter failed:', error);
+        return;
+      }
       this.closeAllDropdowns();
     }
 
@@ -2864,7 +3273,12 @@
      * @param {string} columnName - Column name
      */
     async clearFilter(columnName) {
-      await this.filterManager.clearFilter(columnName);
+      try {
+        await this.filterManager.clearFilter(columnName);
+      } catch (error) {
+        console.error('TablixJS: clearing the filter failed:', error);
+        return;
+      }
       this.closeAllDropdowns();
     }
 
@@ -2926,9 +3340,7 @@
      * @returns {string} Escaped text
      */
     escapeHtml(text) {
-      const div = document.createElement('div');
-      div.textContent = text;
-      return div.innerHTML;
+      return escapeHtml(text);
     }
   }
 
@@ -2960,7 +3372,6 @@
       // Current search state
       this.currentSearchTerm = '';
       this.searchTimeout = null;
-      this.originalData = null;
 
       // Bind methods to preserve context
       this.handleSearchInput = this.handleSearchInput.bind(this);
@@ -2968,29 +3379,24 @@
     }
 
     /**
-     * Initialize search functionality
+     * Full data set the search runs on (kept for backward compatibility)
      */
-    init() {
-      // Store reference to original data
-      this.originalData = this.table.dataManager.originalData;
-
-      // Listen for data changes
-      this.table.eventManager.on('afterLoad', data => {
-        this.originalData = data.data || data.source;
-        // Reapply search if there's an active search term
-        if (this.currentSearchTerm) {
-          this.performSearch(this.currentSearchTerm);
-        }
-      });
+    get originalData() {
+      return this.table.dataManager ? this.table.dataManager.originalData : [];
     }
+
+    /**
+     * Initialize search functionality.
+     * New data from loadData() needs nothing here: DataManager applies the active search to it.
+     */
+    init() {}
 
     /**
      * Bind search events to UI elements
      */
     bindEvents() {
-      const searchInput = this.table.container.querySelector('.tablix-search-input');
-      const searchClear = this.table.container.querySelector('.tablix-search-clear');
-      if (searchInput) {
+      // Controls at the top and the bottom each have a search input and clear button
+      this._searchInputs().forEach(searchInput => {
         // Ensure input value matches current search term
         if (this.currentSearchTerm && searchInput.value !== this.currentSearchTerm) {
           searchInput.value = this.currentSearchTerm;
@@ -2998,16 +3404,34 @@
         searchInput.addEventListener('input', this.handleSearchInput);
         searchInput.addEventListener('keydown', e => {
           if (e.key === 'Escape') {
-            this.clearSearch();
+            this.clearSearch().catch(error => console.error('TablixJS: clearing the search failed:', error));
           }
         });
-      }
-      if (searchClear) {
+      });
+      this._clearButtons().forEach(searchClear => {
         searchClear.addEventListener('click', this.handleSearchClear);
-      }
+      });
 
       // Update clear button visibility
       this.updateClearButtonVisibility();
+    }
+
+    /**
+     * The table's search inputs
+     * @private
+     * @returns {HTMLInputElement[]}
+     */
+    _searchInputs() {
+      return this.table.container ? Array.from(this.table.container.querySelectorAll('.tablix-search-input')) : [];
+    }
+
+    /**
+     * The table's search clear buttons
+     * @private
+     * @returns {HTMLElement[]}
+     */
+    _clearButtons() {
+      return this.table.container ? Array.from(this.table.container.querySelectorAll('.tablix-search-clear')) : [];
     }
 
     /**
@@ -3017,6 +3441,13 @@
     handleSearchInput(event) {
       const searchTerm = event.target.value;
 
+      // The other search input (controls at the top and the bottom) shows the same text
+      this._searchInputs().forEach(input => {
+        if (input !== event.target) {
+          input.value = searchTerm;
+        }
+      });
+
       // Clear existing timeout
       if (this.searchTimeout) {
         clearTimeout(this.searchTimeout);
@@ -3024,7 +3455,10 @@
 
       // Debounce search based on configurable delay
       this.searchTimeout = setTimeout(() => {
-        this.performSearch(searchTerm);
+        // Nobody awaits a search started by typing: report a failed server load here
+        this.performSearch(searchTerm).catch(error => {
+          console.error('TablixJS: search failed:', error);
+        });
       }, this.options.searchDelay);
     }
 
@@ -3034,7 +3468,7 @@
      */
     handleSearchClear(event) {
       event.preventDefault();
-      this.clearSearch();
+      this.clearSearch().catch(error => console.error('TablixJS: clearing the search failed:', error));
     }
 
     /**
@@ -3044,10 +3478,10 @@
     async performSearch(searchTerm) {
       const previousTerm = this.currentSearchTerm;
 
-      // Capture focus state before performing search
-      const searchInput = this.table.container.querySelector('.tablix-search-input');
-      const hadFocus = searchInput && document.activeElement === searchInput;
-      const cursorPosition = searchInput ? searchInput.selectionStart || 0 : 0;
+      // Capture focus state before performing search (which input, for top and bottom controls)
+      const focusedIndex = this._searchInputs().indexOf(document.activeElement);
+      const hadFocus = focusedIndex >= 0;
+      const cursorPosition = hadFocus ? document.activeElement.selectionStart || 0 : 0;
 
       // Trigger beforeSearch event with more detailed information
       const beforeSearchData = {
@@ -3067,37 +3501,17 @@
         this.table.stateManager.resetPage();
       }
 
-      // Check if we're in server mode
-      const isServerMode = this.table._isServerMode && this.table._isServerMode();
-      if (isServerMode) {
-        // Server mode - let refreshTable handle the server request with search param
-        // Reset pagination to first page
-        if (this.table.paginationManager) {
-          this.table.paginationManager.currentPage = 1;
-        }
-        await this.table.refreshTable();
-      } else {
-        // Client mode - filter data locally
-        if (searchTerm.length < this.options.minLength) {
-          this.table.dataManager.filteredData = [...this.originalData];
-        } else {
-          const filteredData = this.filterData(searchTerm);
-          this.table.dataManager.filteredData = filteredData;
-        }
-
-        // Reset pagination to first page
-        if (this.table.paginationManager) {
-          this.table.paginationManager.resetToFirstPage();
-        } else {
-          // If no pagination manager, just refresh
-          await this.table.refreshTable();
-        }
+      // Back to page 1 and render once: client mode rebuilds the rows locally
+      // (column filters, this search, sort); server mode sends one request with the search term
+      await this.table._applyDataState();
+      if (this.table._destroyed) {
+        return;
       }
 
       // Restore focus after table refresh if it had focus before
       if (hadFocus) {
         requestAnimationFrame(() => {
-          const newSearchInput = this.table.container.querySelector('.tablix-search-input');
+          const newSearchInput = this._searchInputs()[focusedIndex];
           if (newSearchInput) {
             newSearchInput.focus();
             if (cursorPosition > 0 && cursorPosition <= newSearchInput.value.length) {
@@ -3123,17 +3537,30 @@
     }
 
     /**
+     * Keep the rows that match the current search term
+     * @param {Array} rows - Rows to search (not changed)
+     * @returns {Array} The same array when no search is active, otherwise a new one
+     */
+    filterRows(rows) {
+      if (!this.isSearchActive()) {
+        return rows;
+      }
+      return this.filterData(this.currentSearchTerm, rows);
+    }
+
+    /**
      * Filter data based on search term
      * @param {string} searchTerm - Search term
+     * @param {Array} [rows] - Rows to search, the full data set by default
      * @returns {Array} Filtered data
      */
-    filterData(searchTerm) {
+    filterData(searchTerm, rows = this.originalData) {
       if (!searchTerm || searchTerm.trim() === '') {
-        return [...this.originalData];
+        return [...rows];
       }
       const term = this.options.caseSensitive ? searchTerm : searchTerm.toLowerCase();
       const columns = this.getSearchableColumns();
-      return this.originalData.filter(row => {
+      return rows.filter(row => {
         return columns.some(columnName => {
           const cellValue = row[columnName];
           if (cellValue === null || cellValue === undefined) {
@@ -3186,10 +3613,9 @@
      * Update clear button visibility
      */
     updateClearButtonVisibility() {
-      const searchClear = this.table.container.querySelector('.tablix-search-clear');
-      if (searchClear) {
+      this._clearButtons().forEach(searchClear => {
         searchClear.style.display = this.currentSearchTerm ? 'block' : 'none';
-      }
+      });
     }
 
     /**
@@ -3197,10 +3623,11 @@
      * @param {string} value - Value to set
      */
     updateInputValue(value) {
-      const searchInput = this.table.container.querySelector('.tablix-search-input');
-      if (searchInput && searchInput.value !== value) {
-        searchInput.value = value;
-      }
+      this._searchInputs().forEach(searchInput => {
+        if (searchInput.value !== value) {
+          searchInput.value = value;
+        }
+      });
     }
 
     /**
@@ -3270,10 +3697,10 @@
 
       // Update placeholder if it changed
       if (newOptions.placeholder && newOptions.placeholder !== oldOptions.placeholder) {
-        const searchInput = this.table.container.querySelector('.tablix-search-input');
-        if (searchInput) {
+        this._searchInputs().forEach(searchInput => {
           searchInput.placeholder = this.options.placeholder;
-        }
+          searchInput.setAttribute('aria-label', this.options.placeholder);
+        });
       }
 
       // If minLength changed and we have an active search, re-evaluate
@@ -3299,14 +3726,12 @@
       if (this.searchTimeout) {
         clearTimeout(this.searchTimeout);
       }
-      const searchInput = this.table.container.querySelector('.tablix-search-input');
-      const searchClear = this.table.container.querySelector('.tablix-search-clear');
-      if (searchInput) {
+      this._searchInputs().forEach(searchInput => {
         searchInput.removeEventListener('input', this.handleSearchInput);
-      }
-      if (searchClear) {
+      });
+      this._clearButtons().forEach(searchClear => {
         searchClear.removeEventListener('click', this.handleSearchClear);
-      }
+      });
     }
   }
 
@@ -3340,8 +3765,9 @@
         dragThreshold: 3 // Minimum pixels to move before considering it a drag
       };
 
-      // Track event listeners for proper cleanup
+      // DOM listeners added by this manager, removed in destroy()
       this.eventListeners = [];
+      this.dragListenersSetup = false;
       this.init();
     }
     init() {
@@ -3363,10 +3789,8 @@
         this.handleRowClick(event);
       });
 
-      // Listen for drag selection events (only in multi mode and when NOT using virtual scrolling)
-      if (this.options.mode === 'multi' && !this.table.virtualScrollManager) {
-        this.setupDragSelection();
-      }
+      // Drag selection: set up once; it only acts in multi mode without virtual scrolling
+      this.setupDragSelection();
 
       // Clear selection when data changes
       this.table.eventManager.on('beforeLoad', () => {
@@ -3401,38 +3825,26 @@
       }
       const {
         rowData,
-        rowIndex,
         originalEvent
       } = event;
+
+      // Links, buttons and form fields in a cell keep working and do not select the row
+      if (originalEvent && isInteractiveTarget(originalEvent.target)) {
+        return;
+      }
       const rowId = this.getRowId(rowData);
 
-      // Debug logging for modifier keys
-      console.log('SelectionManager handleRowClick:', {
-        rowId,
-        hasOriginalEvent: !!originalEvent,
-        ctrlKey: originalEvent ? originalEvent.ctrlKey : 'no event',
-        shiftKey: originalEvent ? originalEvent.shiftKey : 'no event',
-        metaKey: originalEvent ? originalEvent.metaKey : 'no event',
-        timestamp: Date.now()
-      });
-
-      // Prevent default and stop propagation to avoid duplicate events
-      if (originalEvent) {
-        originalEvent.preventDefault();
-        originalEvent.stopPropagation();
-      }
-
-      // Fire beforeSelect event
-      const beforeSelectEvent = {
+      // Fire beforeSelect event: a listener can cancel the selection
+      const allowed = this._fireBeforeSelect({
         rowData,
         rowId,
         currentSelection: Array.from(this.selectedRows),
         isCtrlClick: originalEvent && (originalEvent.ctrlKey || originalEvent.metaKey),
         isShiftClick: originalEvent && originalEvent.shiftKey,
         isDragSelection: false
-      };
-      if (this.table && this.table.eventManager) {
-        this.table.eventManager.trigger('beforeSelect', beforeSelectEvent);
+      });
+      if (!allowed) {
+        return;
       }
       if (this.options.mode === 'single') {
         this.handleSingleSelection(rowId, rowData);
@@ -3481,41 +3893,24 @@
     handleMultiSelection(rowId, rowData, originalEvent) {
       const isCtrlClick = originalEvent && (originalEvent.ctrlKey || originalEvent.metaKey);
       const isShiftClick = originalEvent && originalEvent.shiftKey;
-      console.log('handleMultiSelection DETAILED:', {
-        rowId,
-        isCtrlClick,
-        isShiftClick,
-        'originalEvent.ctrlKey': originalEvent ? originalEvent.ctrlKey : 'no event',
-        'originalEvent.metaKey': originalEvent ? originalEvent.metaKey : 'no event',
-        'originalEvent.shiftKey': originalEvent ? originalEvent.shiftKey : 'no event',
-        lastSelectedRow: this.lastSelectedRow,
-        currentSelection: Array.from(this.selectedRows),
-        selectionSize: this.selectedRows.size
-      });
       if (isShiftClick && this.lastSelectedRow) {
         // Range selection: select all rows between last selected and current
-        console.log('Executing range selection from', this.lastSelectedRow, 'to', rowId);
         this.handleRangeSelection(rowId);
       } else if (isCtrlClick) {
         // Toggle selection of individual row
-        console.log('Executing ctrl+click toggle for', rowId);
         if (this.selectedRows.has(rowId)) {
           this.selectedRows.delete(rowId);
-          console.log('Ctrl+click: Deselected', rowId);
           // Update lastSelectedRow to another selected row or null
           this.lastSelectedRow = this.selectedRows.size > 0 ? Array.from(this.selectedRows)[0] : null;
         } else {
           this.selectedRows.add(rowId);
           this.lastSelectedRow = rowId;
-          console.log('Ctrl+click: Added', rowId, 'to selection. Total selected:', this.selectedRows.size);
         }
       } else {
         // Normal click: select only this row (clear previous selection)
-        console.log('Executing normal click for', rowId);
         this.selectedRows.clear();
         this.selectedRows.add(rowId);
         this.lastSelectedRow = rowId;
-        console.log('Normal click: Selected only', rowId);
       }
     }
 
@@ -3553,14 +3948,20 @@
      */
     setupDragSelection() {
       const tableElement = this.table.container;
-      if (!tableElement) return;
+      if (!tableElement || this.dragListenersSetup) return;
+      this.dragListenersSetup = true;
       let startX, startY;
 
       // Mouse down on table body
-      tableElement.addEventListener('mousedown', e => {
+      this._listen(tableElement, 'mousedown', e => {
         if (!this.table || !this.options.enabled || this.options.mode !== 'multi') return;
+        // Virtual scrolling has its own drag selection
+        if (this._isVirtualScrolling()) return;
         const row = e.target.closest('.tablix-row');
         if (!row || row.classList.contains('tablix-empty-row')) return;
+
+        // Pressing on a link, button or form field must not start a drag (or block focus)
+        if (isInteractiveTarget(e.target, row)) return;
         const globalRowIndex = parseInt(row.dataset.rowIndex, 10);
         if (isNaN(globalRowIndex)) return;
 
@@ -3585,7 +3986,7 @@
       });
 
       // Mouse move - handle drag selection
-      tableElement.addEventListener('mousemove', e => {
+      this._listen(tableElement, 'mousemove', e => {
         if (!this.table || !this.dragSelection.isActive) return;
         const deltaX = Math.abs(e.clientX - startX);
         const deltaY = Math.abs(e.clientY - startY);
@@ -3593,7 +3994,9 @@
         // Check if we've moved enough to consider it a drag
         if (!this.dragSelection.isDragging && (deltaX > this.dragSelection.dragThreshold || deltaY > this.dragSelection.dragThreshold)) {
           this.dragSelection.isDragging = true;
-          this.startDragSelection();
+          if (!this.startDragSelection()) {
+            return;
+          }
         }
         if (this.dragSelection.isDragging) {
           this.updateDragSelection(e);
@@ -3601,19 +4004,19 @@
       });
 
       // Mouse up - complete drag selection
-      tableElement.addEventListener('mouseup', e => {
+      this._listen(tableElement, 'mouseup', e => {
         if (!this.table || !this.dragSelection.isActive) return;
         this.completeDragSelection();
       });
 
       // Mouse leave - cancel drag selection
-      tableElement.addEventListener('mouseleave', e => {
+      this._listen(tableElement, 'mouseleave', e => {
         if (!this.table || !this.dragSelection.isActive) return;
         this.cancelDragSelection();
       });
 
       // Prevent text selection during drag
-      tableElement.addEventListener('selectstart', e => {
+      this._listen(tableElement, 'selectstart', e => {
         if (this.dragSelection.isDragging) {
           e.preventDefault();
         }
@@ -3622,11 +4025,31 @@
 
     /**
      * Start drag selection
+     * @returns {boolean} false when the drag does not start (a beforeSelect listener cancelled it)
      */
     startDragSelection() {
       if (!this.table || !this.table.container) {
         console.warn('SelectionManager: Cannot start drag selection - table not available');
-        return;
+        this.resetDragSelection();
+        return false;
+      }
+
+      // Fire beforeSelect event for drag start: a listener can cancel the drag
+      const fullData = this.getFullData();
+      if (this.dragSelection.startRowIndex < fullData.length) {
+        const allowed = this._fireBeforeSelect({
+          rowData: fullData[this.dragSelection.startRowIndex],
+          rowId: this.dragSelection.startRowId,
+          currentSelection: Array.from(this.selectedRows),
+          isCtrlClick: false,
+          isShiftClick: false,
+          isDragSelection: true,
+          dragStart: true
+        });
+        if (!allowed) {
+          this.resetDragSelection();
+          return false;
+        }
       }
 
       // Add drag selection class to table for styling
@@ -3634,22 +4057,28 @@
       if (tableWrapper) {
         tableWrapper.classList.add('tablix-drag-selecting');
       }
+      return true;
+    }
 
-      // Fire beforeSelect event for drag start
-      const fullData = this.getFullData();
-      if (this.dragSelection.startRowIndex < fullData.length) {
-        const startRowData = fullData[this.dragSelection.startRowIndex];
-        const beforeSelectEvent = {
-          rowData: startRowData,
-          rowId: this.dragSelection.startRowId,
-          currentSelection: Array.from(this.selectedRows),
-          isCtrlClick: false,
-          isShiftClick: false,
-          isDragSelection: true,
-          dragStart: true
-        };
-        this.table.eventManager.trigger('beforeSelect', beforeSelectEvent);
+    /**
+     * Fire beforeSelect. A listener cancels the selection with event.preventDefault(),
+     * or by throwing an error (the older way, which also logs the error).
+     * @param {Object} payload - Event data
+     * @returns {boolean} true when the selection may go ahead
+     * @private
+     */
+    _fireBeforeSelect(payload) {
+      if (!this.table || !this.table.eventManager) {
+        return true;
       }
+      const event = Object.assign(payload, {
+        defaultPrevented: false,
+        preventDefault() {
+          event.defaultPrevented = true;
+        }
+      });
+      const completed = this.table.eventManager.trigger('beforeSelect', event);
+      return completed !== false && !event.defaultPrevented;
     }
 
     /**
@@ -3756,6 +4185,44 @@
     }
 
     /**
+     * Add a DOM listener and remember it for destroy()
+     * @private
+     */
+    _listen(element, type, handler) {
+      element.addEventListener(type, handler);
+      this.eventListeners.push({
+        element,
+        type,
+        handler
+      });
+    }
+
+    /**
+     * Check whether rows are rendered by virtual scrolling (it handles its own clicks and drags)
+     * @private
+     */
+    _isVirtualScrolling() {
+      return !!(this.table && this.table._isVirtualScrolling());
+    }
+
+    /**
+     * Show the selection state on the table wrapper (the CSS uses these attributes)
+     */
+    updateWrapperAttributes() {
+      const wrapper = this.table && this.table.container ? this.table.container.querySelector('.tablix-wrapper') : null;
+      if (!wrapper) return;
+      if (this.options.enabled) {
+        wrapper.removeAttribute('data-selection-disabled');
+        wrapper.setAttribute('data-selection-enabled', '');
+        wrapper.setAttribute('data-selection-mode', this.options.mode);
+      } else {
+        wrapper.removeAttribute('data-selection-enabled');
+        wrapper.removeAttribute('data-selection-mode');
+        wrapper.setAttribute('data-selection-disabled', '');
+      }
+    }
+
+    /**
      * Get stable row ID from row data
      * @param {Object} rowData - Row data object
      * @returns {String} Stable row identifier
@@ -3796,7 +4263,7 @@
       }
 
       // If using virtual scrolling, return full dataset
-      if (this.table.virtualScrollManager) {
+      if (this._isVirtualScrolling()) {
         return this.table.dataManager.getData();
       }
       // Otherwise use pagination if available
@@ -3977,8 +4444,8 @@
         this.selectedRows.delete(String(id));
       });
 
-      // Update last selected row if it was deselected
-      if (ids.includes(this.lastSelectedRow)) {
+      // Update last selected row if it was deselected (IDs are stored as strings)
+      if (ids.map(String).includes(this.lastSelectedRow)) {
         this.lastSelectedRow = this.selectedRows.size > 0 ? Array.from(this.selectedRows)[0] : null;
       }
       this.updateUI();
@@ -4045,14 +4512,20 @@
       if (!this.eventListenersSetup) {
         this.setupEventListeners();
       }
+      // Rows already on screen become selectable without a re-render
+      this.updateWrapperAttributes();
+      this.updateUI();
     }
 
     /**
      * Disable selection
      */
     disable() {
-      this.options.enabled = false;
+      // Clear while still enabled: clearSelection() does nothing once selection is disabled
       this.clearSelection();
+      this.resetDragSelection();
+      this.options.enabled = false;
+      this.updateWrapperAttributes();
     }
 
     /**
@@ -4077,12 +4550,9 @@
         this.updateUI();
       }
 
-      // Setup or remove drag selection based on mode change
-      if (oldMode !== mode && this.options.enabled) {
-        if (mode === 'multi') {
-          this.setupDragSelection();
-        }
-        // Note: We don't need to explicitly remove drag listeners as they check mode internally
+      // Drag listeners are set up once and check the mode on every mouse press
+      if (oldMode !== mode) {
+        this.updateWrapperAttributes();
       }
     }
 
@@ -4091,6 +4561,17 @@
      */
     destroy() {
       this.clearSelection();
+
+      // The container belongs to the page and outlives the table: take our listeners off it
+      this.eventListeners.forEach(({
+        element,
+        type,
+        handler
+      }) => {
+        element.removeEventListener(type, handler);
+      });
+      this.eventListeners = [];
+      this.dragListenersSetup = false;
 
       // Clear references to prevent memory leaks and null reference errors
       this.table = null;
@@ -4158,6 +4639,20 @@
       this.throttledScrollHandler = this.throttle(this.handleScroll.bind(this), this.options.throttleDelay);
       this.immediateScrollHandler = this.handleScroll.bind(this);
 
+      // Bound handlers, made once so that removeEventListener gets the same function
+      this._onScrollImmediate = this.handleScrollImmediate.bind(this);
+      this._onScrollStart = this.handleScrollStart.bind(this);
+      this._onScrollEnd = this.handleScrollEnd.bind(this);
+      this._onResize = this.throttle(this.handleResize.bind(this), 100);
+      this._onSelectionChange = () => this.updateSelectionStates();
+
+      // DOM listeners added by init(): removed on the next init() and in destroy()
+      this._domListeners = [];
+      this._selectionListenersSetup = false;
+      this._dragFlagTimer = null;
+      this._rafId = null;
+      this._destroyed = false;
+
       // RAF-based update handler for smooth rendering
       this.updateScheduled = false;
       this.pendingUpdate = false;
@@ -4173,30 +4668,37 @@
      * Initialize virtual scrolling
      */
     init(data = []) {
-      if (!this.options.enabled) {
+      if (!this.options.enabled || this._destroyed) {
         return;
       }
       this.data = data;
       this.totalRows = data.length;
+
+      // Every render builds a new scroll container: take the listeners off the old one,
+      // and off document and window, before adding them again
+      this._removeDomListeners();
       this.setupScrollContainer();
+      if (!this.scrollContainer) {
+        return;
+      }
       this.detectRowHeight();
       this.calculateViewport();
       this.scheduleUpdate();
 
       // Bind scroll events with both throttled and immediate handling
-      this.scrollContainer.addEventListener('scroll', this.handleScrollImmediate.bind(this), {
+      this._listen(this.scrollContainer, 'scroll', this._onScrollImmediate, {
         passive: true
       });
-      this.scrollContainer.addEventListener('scroll', this.throttledScrollHandler, {
+      this._listen(this.scrollContainer, 'scroll', this.throttledScrollHandler, {
         passive: true
       });
 
       // Handle scrollbar dragging specifically
-      this.scrollContainer.addEventListener('mousedown', this.handleScrollStart.bind(this));
-      document.addEventListener('mouseup', this.handleScrollEnd.bind(this));
+      this._listen(this.scrollContainer, 'mousedown', this._onScrollStart);
+      this._listen(document, 'mouseup', this._onScrollEnd);
 
       // Handle window resize
-      window.addEventListener('resize', this.throttle(this.handleResize.bind(this), 100));
+      this._listen(window, 'resize', this._onResize);
 
       // Set up event delegation for row interactions
       this.setupEventDelegation();
@@ -4221,24 +4723,16 @@
         const row = event.target.closest('.tablix-row');
         if (!row) return;
 
+        // Links, buttons and form fields in a cell keep working and do not select the row
+        if (isInteractiveTarget(event.target, row)) return;
+
         // Skip click handling if we just finished a drag
         if (this.justFinishedDrag) {
-          console.log('Skipping click - just finished drag');
           return;
         }
         const virtualIndex = parseInt(row.getAttribute('data-virtual-index'));
         const rowData = this.data[virtualIndex];
         if (rowData) {
-          console.log('VirtualScroll rowClickHandler triggered:', {
-            virtualIndex,
-            rowId: rowData.id,
-            ctrlKey: event.ctrlKey,
-            shiftKey: event.shiftKey,
-            metaKey: event.metaKey,
-            eventType: event.type,
-            timestamp: Date.now()
-          });
-
           // Trigger row click event for selection manager
           this.table.eventManager.trigger('rowClick', {
             rowData,
@@ -4252,10 +4746,12 @@
           setTimeout(() => this.updateSelectionStates(), 0);
         }
       };
-      this.scrollContainer.addEventListener('click', this.rowClickHandler);
+      this._listen(this.scrollContainer, 'click', this.rowClickHandler);
 
-      // Set up drag selection for virtual scrolling (if selection is enabled and in multi mode)
-      if (this.table.selectionManager && this.table.selectionManager.options.enabled && this.table.selectionManager.options.mode === 'multi') {
+      // Drag selection: set up whenever there is a selection manager. It checks on every mouse
+      // press that selection is on and in multi mode, so enableSelection() and
+      // setSelectionMode('multi') work without a re-render.
+      if (this.table.selectionManager) {
         this.setupVirtualDragSelection();
       }
 
@@ -4274,42 +4770,87 @@
           });
         }
       };
-      this.scrollContainer.addEventListener('mouseover', this.rowHoverHandler);
+      this._listen(this.scrollContainer, 'mouseover', this.rowHoverHandler);
     }
 
     /**
-     * Set up listeners for selection changes
+     * Set up listeners for selection changes (once: init() runs on every render)
      */
     setupSelectionListeners() {
-      if (!this.table.eventManager) return;
+      if (this._selectionListenersSetup || !this.table.eventManager) return;
+      this._selectionListenersSetup = true;
 
       // Listen for selection changes to update row visual states
-      this.table.eventManager.on('afterSelect', () => {
-        this.updateSelectionStates();
+      this.table.eventManager.on('afterSelect', this._onSelectionChange);
+      this.table.eventManager.on('selectionCleared', this._onSelectionChange);
+    }
+
+    /**
+     * Add a DOM listener that _removeDomListeners() takes off again
+     * @private
+     */
+    _listen(target, type, handler, options) {
+      target.addEventListener(type, handler, options);
+      this._domListeners.push({
+        target,
+        type,
+        handler,
+        options
       });
-      this.table.eventManager.on('selectionCleared', () => {
-        this.updateSelectionStates();
+    }
+
+    /**
+     * Remove every DOM listener added by init() and stop a scrollbar or row drag in progress
+     * @private
+     */
+    _removeDomListeners() {
+      this._domListeners.forEach(({
+        target,
+        type,
+        handler,
+        options
+      }) => {
+        target.removeEventListener(type, handler, options);
       });
+      this._domListeners = [];
+      this.isScrollbarDragging = false;
+      if (this.scrollDragInterval) {
+        clearInterval(this.scrollDragInterval);
+        this.scrollDragInterval = null;
+      }
+      if (this._dragFlagTimer) {
+        clearTimeout(this._dragFlagTimer);
+        this._dragFlagTimer = null;
+      }
+      this.justFinishedDrag = false;
+    }
+
+    /**
+     * Check whether a mouse drag over the rows should select them
+     * @private
+     */
+    _canDragSelect() {
+      const selectionManager = this.table && this.table.selectionManager;
+      return !!(selectionManager && selectionManager.options.enabled && selectionManager.options.mode === 'multi');
     }
 
     /**
      * Setup the scroll container structure
      */
     setupScrollContainer() {
+      // Never keep working on the container of an earlier render
+      this.scrollContainer = null;
+      this.tableBody = null;
       const tableWrapper = this.table.container.querySelector('.tablix-wrapper');
       if (!tableWrapper) {
         throw new Error('Table wrapper not found for virtual scrolling');
       }
 
-      // Find existing scroll container
-      let scrollContainer = tableWrapper.querySelector('.tablix-scroll-container');
+      // The renderer builds the scroll container when virtual scrolling is on
+      const scrollContainer = tableWrapper.querySelector('.tablix-scroll-container');
       if (!scrollContainer) {
-        // Create scroll container - it should already exist from renderer
-        scrollContainer = tableWrapper.querySelector('.tablix-scroll-container');
-        if (!scrollContainer) {
-          console.warn('Scroll container not found - virtual scrolling may not work properly');
-          return;
-        }
+        console.warn('Scroll container not found - virtual scrolling may not work properly');
+        return;
       }
       this.scrollContainer = scrollContainer;
       this.tableBody = scrollContainer.querySelector('.tablix-tbody');
@@ -4473,13 +5014,27 @@
 
       // Flag to prevent click handling immediately after drag
       this.justFinishedDrag = false;
+      const resetDrag = () => {
+        if (this.scrollContainer) {
+          this.scrollContainer.classList.remove('tablix-drag-selecting');
+        }
+        dragStartIndex = null;
+        isDragSelecting = false;
+        originalSelection = null;
+      };
 
       // Mouse down to potentially start drag selection
-      this.scrollContainer.addEventListener('mousedown', event => {
+      this._listen(this.scrollContainer, 'mousedown', event => {
+        // Selection may be turned on or off, or switched to single mode, at any time
+        if (!this._canDragSelect()) return;
+
         // Skip if clicked on scrollbar area or using modifier keys
         if (event.ctrlKey || event.metaKey || event.shiftKey) return;
         const row = event.target.closest('.tablix-row');
         if (!row || row.classList.contains('tablix-empty-row')) return;
+
+        // Pressing on a link, button or form field must not start a drag
+        if (isInteractiveTarget(event.target, row)) return;
         const virtualIndex = parseInt(row.getAttribute('data-virtual-index'));
         if (isNaN(virtualIndex)) return;
         dragStartIndex = virtualIndex;
@@ -4495,8 +5050,14 @@
       });
 
       // Mouse move to handle drag selection
-      this.scrollContainer.addEventListener('mousemove', event => {
+      this._listen(this.scrollContainer, 'mousemove', event => {
         if (dragStartIndex === null) return;
+
+        // Selection was turned off or switched to single mode during the drag
+        if (!this._canDragSelect()) {
+          resetDrag();
+          return;
+        }
         const deltaX = Math.abs(event.clientX - dragStartX);
         const deltaY = Math.abs(event.clientY - dragStartY);
 
@@ -4517,43 +5078,39 @@
       });
 
       // Mouse up to complete or cancel drag selection
-      const handleMouseUp = event => {
-        if (dragStartIndex !== null) {
-          this.scrollContainer.classList.remove('tablix-drag-selecting');
-          if (!isDragSelecting) {
-            // This was just a click, not a drag - don't interfere with click handling
-            // Reset drag state and let the normal click handler process this
-            dragStartIndex = null;
-            isDragSelecting = false;
-            originalSelection = null;
-            return;
-          }
-
-          // This was actually a drag selection - complete it
-          this.table.eventManager.trigger('afterSelect', {
-            selectedRows: Array.from(this.table.selectionManager.selectedRows),
-            selectedData: this.table.selectionManager.getSelectedData(),
-            isDragSelection: true,
-            dragComplete: true
-          });
-
-          // Set flag to prevent immediate click handling
-          this.justFinishedDrag = true;
-          setTimeout(() => {
-            this.justFinishedDrag = false;
-          }, 50);
-
-          // Reset drag state
-          dragStartIndex = null;
-          isDragSelecting = false;
-          originalSelection = null;
+      const handleMouseUp = () => {
+        if (dragStartIndex === null) {
+          return;
         }
+        if (!isDragSelecting) {
+          // This was just a click, not a drag - don't interfere with click handling
+          // Reset drag state and let the normal click handler process this
+          resetDrag();
+          return;
+        }
+        resetDrag();
+
+        // This was actually a drag selection - complete it
+        this.table.eventManager.trigger('afterSelect', {
+          selectedRows: Array.from(this.table.selectionManager.selectedRows),
+          selectedData: this.table.selectionManager.getSelectedData(),
+          isDragSelection: true,
+          dragComplete: true
+        });
+
+        // Set flag to prevent immediate click handling
+        this.justFinishedDrag = true;
+        clearTimeout(this._dragFlagTimer);
+        this._dragFlagTimer = setTimeout(() => {
+          this._dragFlagTimer = null;
+          this.justFinishedDrag = false;
+        }, 50);
       };
-      document.addEventListener('mouseup', handleMouseUp);
-      this.scrollContainer.addEventListener('mouseleave', handleMouseUp);
+      this._listen(document, 'mouseup', handleMouseUp);
+      this._listen(this.scrollContainer, 'mouseleave', handleMouseUp);
 
       // Prevent text selection during drag
-      this.scrollContainer.addEventListener('selectstart', event => {
+      this._listen(this.scrollContainer, 'selectstart', event => {
         if (isDragSelecting) {
           event.preventDefault();
         }
@@ -4610,11 +5167,14 @@
      * Schedule an update using requestAnimationFrame
      */
     scheduleUpdate() {
-      if (this.updateScheduled) return;
+      if (this.updateScheduled || this._destroyed) return;
       this.updateScheduled = true;
-      requestAnimationFrame(() => {
-        this.update();
+      this._rafId = requestAnimationFrame(() => {
+        this._rafId = null;
+        // Cleared first: an error in update() must not stop all later updates
         this.updateScheduled = false;
+        if (this._destroyed) return;
+        this.update();
       });
     }
 
@@ -4738,13 +5298,19 @@
       const isSelected = this.table.selectionManager && this.table.selectionManager.isRowSelectedByData(rowData);
       if (isSelected) {
         tr.classList.add('tablix-selected');
-        console.log('Row initially selected:', originalIndex, rowData.id);
       }
 
       // Render cells
       columns.forEach(col => {
         const td = document.createElement('td');
         td.className = 'tablix-td';
+
+        // Column sizing (width / minWidth / maxWidth)
+        if (this.table.columnManager) {
+          const layout = this.table.columnManager.getCellLayout(col);
+          if (layout.className) td.classList.add(layout.className);
+          if (layout.style) td.style.cssText = layout.style;
+        }
         const cellValue = rowData[col.name];
 
         // Use ColumnManager for formatting if available
@@ -4825,13 +5391,29 @@
     }
 
     /**
-     * Enable/disable virtual scrolling
+     * Enable/disable virtual scrolling.
+     * The table renders again from the first page, in the layout of the new mode.
+     * @returns {Promise<void>}
      */
     setEnabled(enabled) {
-      this.options.enabled = enabled;
-      if (enabled && this.data.length > 0) {
-        this.init(this.data);
+      enabled = Boolean(enabled);
+      if (this._destroyed || enabled === this.options.enabled) {
+        return Promise.resolve();
       }
+      this.options.enabled = enabled;
+      // The renderer reads the table options
+      if (this.table.options.virtualScroll && typeof this.table.options.virtualScroll === 'object') {
+        this.table.options.virtualScroll.enabled = enabled;
+      }
+      if (!enabled) {
+        this._removeDomListeners();
+        this.scrollContainer = null;
+        this.tableBody = null;
+        this.topSpacer = null;
+        this.bottomSpacer = null;
+        this.renderedData = [];
+      }
+      return this.table._applyDataState();
     }
 
     /**
@@ -4896,23 +5478,31 @@
      * Clean up event listeners and resources
      */
     destroy() {
-      if (this.scrollContainer) {
-        this.scrollContainer.removeEventListener('scroll', this.throttledScrollHandler);
-        this.scrollContainer.removeEventListener('scroll', this.handleScrollImmediate);
-        this.scrollContainer.removeEventListener('mousedown', this.handleScrollStart);
+      if (this._destroyed) {
+        return;
       }
-      document.removeEventListener('mouseup', this.handleScrollEnd);
-      window.removeEventListener('resize', this.handleResize);
+      this._destroyed = true;
 
-      // Clean up scroll drag interval
-      if (this.scrollDragInterval) {
-        clearInterval(this.scrollDragInterval);
-        this.scrollDragInterval = null;
+      // Scroll, mouse, document and window listeners, the scrollbar drag interval and drag timer
+      this._removeDomListeners();
+      if (this._selectionListenersSetup && this.table && this.table.eventManager) {
+        this.table.eventManager.off('afterSelect', this._onSelectionChange);
+        this.table.eventManager.off('selectionCleared', this._onSelectionChange);
       }
+      this._selectionListenersSetup = false;
+
+      // A frame scheduled before destroy() must not render into the emptied container
+      if (this._rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this._rafId);
+      }
+      this._rafId = null;
+      this.updateScheduled = false;
       this.scrollContainer = null;
       this.tableBody = null;
       this.topSpacer = null;
       this.bottomSpacer = null;
+      this.data = [];
+      this.renderedData = [];
     }
   }
 
@@ -4998,11 +5588,13 @@
         'filter.apply': 'Apply',
         'filter.clear': 'Clear',
         'filter.cancel': 'Cancel',
+        'filter.none': 'None',
         'filter.contains': 'Contains',
-        'filter.startsWith': 'Starts with',
+        'filter.notContains': 'Does not contain',
+        'filter.startsWith': 'Begins with',
         'filter.endsWith': 'Ends with',
-        'filter.equals': 'Equals',
-        'filter.notEquals': 'Not equals',
+        'filter.equals': 'Is equal to',
+        'filter.notEquals': 'Is not equal to',
         'filter.greaterThan': 'Greater than',
         'filter.lessThan': 'Less than',
         'filter.greaterThanOrEqual': 'Greater than or equal',
@@ -5283,7 +5875,7 @@
      * @returns {string} Formatted date
      */
     formatDate(date, options = {}) {
-      const dateObj = date instanceof Date ? date : new Date(date);
+      const dateObj = toDate(date);
       if (isNaN(dateObj.getTime())) {
         return date.toString();
       }
@@ -5313,7 +5905,9 @@
         'ru': 'ru-RU',
         'ja': 'ja-JP',
         'ko': 'ko-KR',
-        'zh': 'zh-CN'
+        'zh': 'zh-CN',
+        // Plain 'sr' formats in Cyrillic; the bundled Serbian texts are in Latin script
+        'sr': 'sr-Latn-RS'
       };
       return languageToLocaleMap[this.currentLanguage] || this.currentLanguage || 'en-US';
     }
@@ -5573,7 +6167,9 @@
     'filter.apply': 'Appliquer',
     'filter.clear': 'Effacer',
     'filter.cancel': 'Annuler',
+    'filter.none': 'Aucun',
     'filter.contains': 'Contient',
+    'filter.notContains': 'Ne contient pas',
     'filter.startsWith': 'Commence par',
     'filter.endsWith': 'Se termine par',
     'filter.equals': 'Égal à',
@@ -5710,7 +6306,9 @@
     'filter.apply': 'Aplicar',
     'filter.clear': 'Limpiar',
     'filter.cancel': 'Cancelar',
+    'filter.none': 'Ninguno',
     'filter.contains': 'Contiene',
+    'filter.notContains': 'No contiene',
     'filter.startsWith': 'Comienza con',
     'filter.endsWith': 'Termina con',
     'filter.equals': 'Igual a',
@@ -5847,7 +6445,9 @@
     'filter.apply': 'Primeni',
     'filter.clear': 'Obriši',
     'filter.cancel': 'Otkaži',
+    'filter.none': 'Bez uslova',
     'filter.contains': 'Sadrži',
+    'filter.notContains': 'Ne sadrži',
     'filter.startsWith': 'Počinje sa',
     'filter.endsWith': 'Završava se sa',
     'filter.equals': 'Jednako',
@@ -5919,10 +6519,16 @@
     'format.percentage.symbol': '%'
   };
 
+  // Numbers the tables on the page, so element ids stay unique with several tables
+  let tableCount = 0;
   class Table {
     constructor(container, options = {}) {
       this.container = typeof container === 'string' ? document.querySelector(container) : container;
-      this.options = {
+      // Prefix for the ids of this table's elements (labels need ids)
+      this._uid = `tablix-${++tableCount}`;
+      // Nested option groups are merged with their defaults, so passing
+      // { controls: { position: 'bottom' } } keeps the other control defaults
+      this.options = mergeOptions({
         // Default options
         pagination: {
           enabled: true,
@@ -5997,9 +6603,8 @@
         },
         // Localization options
         language: 'en',
-        translations: {},
-        ...options
-      };
+        translations: {}
+      }, options);
 
       // Initialize localization first (before other managers that might use it)
       this.localization = new Localization();
@@ -6024,15 +6629,15 @@
       // Initialize managers
       this.eventManager = new EventManager();
       this.columnManager = new ColumnManager(this);
-      this.dataManager = new DataManager(this, options.data || []);
+      this.dataManager = new DataManager(this, this.options.data || []);
       this.renderer = new Renderer(this);
 
       // Initialize state manager for server-side operations
       this.stateManager = new StateManager(this);
 
       // Initialize columns if provided
-      if (options.columns) {
-        this.columnManager.initializeColumns(options.columns);
+      if (this.options.columns) {
+        this.columnManager.initializeColumns(this.options.columns);
       }
 
       // Initialize pagination if enabled
@@ -6069,7 +6674,15 @@
       if (this.options.virtualScroll) {
         this.virtualScrollManager = new VirtualScrollManager(this, this.options.virtualScroll);
       }
-      this.init();
+
+      // Number of the newest server request (see _loadServerData)
+      this._serverRequestId = 0;
+
+      // Resolves with the table when the first load and render are done, rejects if they fail:
+      // await table.ready before calling methods that need the data
+      this.ready = this.init();
+      // Code that never awaits ready must not get an "unhandled rejection" error
+      this.ready.catch(() => {});
     }
     async init() {
       try {
@@ -6093,6 +6706,11 @@
           await this.refreshTable();
         }
 
+        // The table may have been destroyed while the initial load was running
+        if (this._destroyed) {
+          return this;
+        }
+
         // Mark state as initialized
         this.stateManager.markInitialized();
 
@@ -6105,7 +6723,11 @@
 
         // Explicitly trigger afterRender to ensure selection works on first load
         this.eventManager.trigger('afterRender');
+        return this;
       } catch (error) {
+        if (this._destroyed) {
+          return this;
+        }
         console.error('Failed to initialize table:', error);
         this.eventManager.trigger('loadError', {
           error,
@@ -6114,6 +6736,8 @@
         if (this.renderer && this.renderer.renderError) {
           this.renderer.renderError(error);
         }
+        // Reject table.ready
+        throw error;
       }
     }
 
@@ -6123,6 +6747,43 @@
      */
     _isServerMode() {
       return this.options.pagination && this.options.pagination.mode === 'server' || this.options.sorting && this.options.sorting.mode === 'server' || this.options.filtering && this.options.filtering.mode === 'server';
+    }
+
+    /**
+     * Check whether the rows are drawn by virtual scrolling. It shows all rows held in the
+     * browser in one scrolling list, so there are no pages. In server mode the server sends
+     * one page at a time: those rows are rendered normally, with pagination.
+     * @private
+     */
+    _isVirtualScrolling() {
+      return !!(this.virtualScrollManager && this.virtualScrollManager.isEnabled() && !this._isServerMode());
+    }
+
+    /**
+     * Choose the server loader for a request. Every loader gets the full params (page, sort,
+     * filters, search), so any of them can answer any request.
+     * Priority: serverFilterLoader while a filter is active, serverSortLoader while a sort is
+     * active, otherwise serverDataLoader; without one, whichever loader is configured.
+     * @param {Object} params - Server params
+     * @returns {Function|null}
+     * @private
+     */
+    _pickServerLoader(params) {
+      const {
+        filtering,
+        sorting,
+        pagination
+      } = this.options;
+      const filterLoader = filtering && filtering.mode === 'server' && typeof filtering.serverFilterLoader === 'function' ? filtering.serverFilterLoader : null;
+      const sortLoader = sorting && sorting.mode === 'server' && typeof sorting.serverSortLoader === 'function' ? sorting.serverSortLoader : null;
+      const dataLoader = pagination && typeof pagination.serverDataLoader === 'function' ? pagination.serverDataLoader : null;
+      if (filterLoader && params.filters && Object.keys(params.filters).length > 0) {
+        return filterLoader;
+      }
+      if (sortLoader && params.sort && params.sort.column) {
+        return sortLoader;
+      }
+      return dataLoader || filterLoader || sortLoader;
     }
 
     /**
@@ -6138,24 +6799,23 @@
 
       // Get unified parameters from state manager
       const params = this.stateManager.getServerParams();
-      this.stateManager.updateLoading(true);
+
+      // Number every request: when a newer one was sent meanwhile (fast typing, quick page
+      // clicks), this one's answer is out of date and must not replace the table
+      const requestId = ++this._serverRequestId;
+      this._setLoading(true);
       this.eventManager.trigger('beforeServerLoad', params);
       try {
-        let result;
-
-        // Determine which loader to use based on the operation
-        // Priority: serverFilterLoader > serverSortLoader > serverDataLoader
-        if (this.options.filtering && this.options.filtering.mode === 'server' && this.options.filtering.serverFilterLoader && Object.keys(params.filters).length > 0) {
-          // Use filter loader if filters are active
-          result = await this.options.filtering.serverFilterLoader(params);
-        } else if (this.options.sorting && this.options.sorting.mode === 'server' && this.options.sorting.serverSortLoader && params.sort && params.sort.column) {
-          // Use sort loader if sort is active and no filters
-          result = await this.options.sorting.serverSortLoader(params);
-        } else if (this.options.pagination && this.options.pagination.serverDataLoader) {
-          // Fall back to pagination loader
-          result = await this.options.pagination.serverDataLoader(params);
-        } else {
+        const loader = this._pickServerLoader(params);
+        if (!loader) {
           throw new Error('No server data loader configured for server-side operations');
+        }
+        const result = await loader(params);
+        if (this._isStaleRequest(requestId)) {
+          return null;
+        }
+        if (!result || !Array.isArray(result.data)) {
+          throw new Error('TablixJS: the server loader must return { data: [...], totalRows: number }');
         }
 
         // Update data manager with server response
@@ -6171,16 +6831,24 @@
           this.paginationManager.updatePaginationInfo(result.totalRows);
         }
 
+        // Loading ends before the render, so the new pagination bar has no loading text
+        this._setLoading(false, {
+          render: false
+        });
+
         // Render the table with the loaded data
         this.renderer.renderTable(result.data);
-        this.stateManager.updateLoading(false);
         this.eventManager.trigger('afterServerLoad', {
           params,
           result
         });
         return result.data;
       } catch (error) {
-        this.stateManager.updateLoading(false);
+        // A newer request is running: it decides what the table shows
+        if (this._isStaleRequest(requestId)) {
+          return null;
+        }
+        this._setLoading(false);
         this.eventManager.trigger('serverLoadError', {
           params,
           error
@@ -6190,19 +6858,59 @@
     }
 
     /**
+     * Check whether a server request was replaced by a newer one (or the table is gone)
+     * @private
+     */
+    _isStaleRequest(requestId) {
+      return this._destroyed || requestId !== this._serverRequestId;
+    }
+
+    /**
+     * Mark the table as loading from the server, or done loading
+     * @private
+     * @param {boolean} isLoading - Loading state
+     * @param {Object} [options]
+     * @param {boolean} [options.render=true] - Re-render the pagination bar (it shows "Loading...")
+     */
+    _setLoading(isLoading, {
+      render = true
+    } = {}) {
+      this.stateManager.updateLoading(isLoading);
+      if (this.paginationManager) {
+        this.paginationManager.isLoading = isLoading;
+      }
+      const wrapper = this.container ? this.container.querySelector('.tablix-wrapper') : null;
+      if (wrapper) {
+        if (isLoading) {
+          wrapper.setAttribute('aria-busy', 'true');
+        } else {
+          wrapper.removeAttribute('aria-busy');
+        }
+      }
+      if (render && this.renderer) {
+        this.renderer.renderPagination();
+      }
+    }
+
+    /**
      * Refresh the table with current data and pagination
      */
     async refreshTable() {
+      // A pending operation may finish after destroy(): there is nothing left to render
+      if (this._destroyed) {
+        return;
+      }
       let dataToRender;
 
       // Check if we're in server mode
       const isServerMode = this._isServerMode();
-      if (isServerMode && this.stateManager.isReady()) {
-        // For server mode after initialization, always use unified server loading
-        dataToRender = await this._loadServerData();
+      if (isServerMode) {
+        // Server mode: one request with the current state. A change made while the first load
+        // is still running sends its own request, and only the newest answer is shown.
+        await this._loadServerData();
         return; // _loadServerData already renders the table
       }
-      if (this.virtualScrollManager && this.virtualScrollManager.isEnabled()) {
+      if (this._isVirtualScrolling()) {
         // Virtual scrolling mode - get all data for virtual scrolling manager
         dataToRender = this.dataManager.getData();
 
@@ -6217,12 +6925,44 @@
       } else if (this.paginationManager) {
         // Traditional pagination mode (client-side)
         dataToRender = await this.paginationManager.getPageData();
+        if (this._destroyed) {
+          return;
+        }
         this.renderer.renderTable(dataToRender);
       } else {
         // No pagination, show all data (traditional mode)
         dataToRender = this.dataManager.getData();
         this.renderer.renderTable(dataToRender);
       }
+    }
+
+    /**
+     * Show the rows for the current filters, search and sort, rendering once.
+     * Client mode rebuilds the rows from the original data; server mode sends one request
+     * with the current state.
+     * @private
+     * @param {Object} [options]
+     * @param {boolean} [options.resetPage=true] - Go back to the first page
+     */
+    async _applyDataState({
+      resetPage = true
+    } = {}) {
+      if (this._destroyed) {
+        return;
+      }
+      if (!this._isServerMode()) {
+        this.dataManager.recompute();
+      }
+
+      // Both modes: the pagination bar and the server request must agree on the page
+      if (this.paginationManager) {
+        if (resetPage) {
+          this.paginationManager.resetPage();
+        } else {
+          this.paginationManager.updatePaginationInfo();
+        }
+      }
+      await this.refreshTable();
     }
 
     /**
@@ -6260,7 +7000,7 @@
           throw new Error('Data source must resolve to an array.');
         }
 
-        // Update data and refresh table
+        // Update data (active filters, search and sort apply to the new rows) and refresh table
         this.dataManager.setData(data);
         await this.refreshTable();
 
@@ -6307,8 +7047,11 @@
      * Filter data by criteria
      */
     async filter(criteria) {
-      this.dataManager.applyFilter(criteria);
-      await this.refreshTable();
+      this.dataManager.currentFilters = criteria || {};
+      await this._applyDataState();
+      if (this._destroyed) {
+        return;
+      }
       this.eventManager.trigger('afterFilter', criteria);
     }
 
@@ -6322,11 +7065,14 @@
         await this.sortingManager.sort(columnName, direction);
       } else {
         // Fallback to legacy sorting
-        this.dataManager.applySorting([{
+        this.dataManager.currentSorts = direction ? [{
           column: columnName,
           direction
-        }]);
-        await this.refreshTable();
+        }] : [];
+        await this._applyDataState();
+        if (this._destroyed) {
+          return;
+        }
         this.eventManager.trigger('afterSort', [{
           column: columnName,
           direction
@@ -6351,8 +7097,11 @@
         await this.sortingManager.clearSorting();
       } else {
         // Fallback to legacy sorting
-        this.dataManager.clearSorting();
-        await this.refreshTable();
+        this.dataManager.currentSorts = [];
+        await this._applyDataState();
+        if (this._destroyed) {
+          return;
+        }
         this.eventManager.trigger('afterSort', []);
       }
     }
@@ -6371,26 +7120,22 @@
     }
 
     /**
-     * Clear all filters
+     * Clear all filters: the simple ones from filter() and the column filters.
+     * The search term stays; use clearSearch() for it.
      */
     async clearFilters() {
-      this.dataManager.clearFilters();
-      await this.refreshTable();
-      this.eventManager.trigger('afterFilter', {});
-    }
+      this.dataManager.currentFilters = {};
 
-    /**
-     * Clear all sorting
-     */
-    async clearSorting() {
-      if (this.sortingManager) {
-        await this.sortingManager.clearSorting();
-      } else {
-        // Fallback to legacy sorting
-        this.dataManager.clearSorting();
-        await this.refreshTable();
-        this.eventManager.trigger('afterSort', []);
+      // Column filters: clearAllFilters() renders and fires afterFilter itself
+      if (this.filterManager && this.filterManager.columnFilters.size > 0) {
+        await this.filterManager.clearAllFilters();
+        return;
       }
+      await this._applyDataState();
+      if (this._destroyed) {
+        return;
+      }
+      this.eventManager.trigger('afterFilter', {});
     }
 
     // ===== FILTERING API =====
@@ -6429,8 +7174,11 @@
         await this.filterManager.clearAllFilters();
       } else {
         // Fallback to legacy method
-        this.dataManager.clearFilters();
-        await this.refreshTable();
+        this.dataManager.currentFilters = {};
+        await this._applyDataState();
+        if (this._destroyed) {
+          return;
+        }
         this.eventManager.trigger('afterFilter', {});
       }
     }
@@ -6558,12 +7306,25 @@
      * Enable/disable pagination
      */
     async setPaginationEnabled(enabled) {
+      enabled = Boolean(enabled);
+      if (isPlainObject(this.options.pagination)) {
+        this.options.pagination.enabled = enabled;
+      } else {
+        this.options.pagination = {
+          enabled
+        };
+      }
       if (this.paginationManager) {
+        // Disabled pagination shows every row
         this.paginationManager.setEnabled(enabled);
         await this.refreshTable();
       } else if (enabled) {
         // Create pagination manager if it doesn't exist
         this.paginationManager = new PaginationManager(this, this.options.pagination);
+        this.stateManager.updatePagination({
+          page: 1,
+          pageSize: this.paginationManager.pageSize
+        });
         await this.refreshTable();
       }
     }
@@ -6633,26 +7394,32 @@
     /**
      * Update table options
      */
-    async setOptions(newOptions) {
-      this.options = {
-        ...this.options,
-        ...newOptions
-      };
+    async setOptions(newOptions = {}) {
+      // Merge nested groups, so setOptions({ search: { placeholder: 'x' } }) keeps the other search options
+      this.options = mergeOptions(this.options, newOptions);
 
-      // Update pagination options if provided
-      if (newOptions.pagination && this.paginationManager) {
-        this.paginationManager.options = {
-          ...this.paginationManager.options,
-          ...newOptions.pagination
-        };
+      // Managers keep their own copy of their option group
+      const managerOptions = [['pagination', this.paginationManager], ['sorting', this.sortingManager], ['filtering', this.filterManager], ['search', this.searchManager]];
+      managerOptions.forEach(([key, manager]) => {
+        if (manager && isPlainObject(newOptions[key])) {
+          manager.options = mergeOptions(manager.options, newOptions[key]);
+        }
+      });
+
+      // Language and translations live in the localization module, not only in options
+      if (isPlainObject(newOptions.translations)) {
+        Object.keys(newOptions.translations).forEach(lang => {
+          this.localization.addTranslations(lang, newOptions.translations[lang]);
+        });
+      }
+      if (newOptions.language) {
+        this.localization.setLanguage(newOptions.language);
+        this.ensureLanguageTranslations(newOptions.language);
       }
 
       // Update selection options if provided
       if (newOptions.selection && this.selectionManager) {
-        this.selectionManager.options = {
-          ...this.selectionManager.options,
-          ...newOptions.selection
-        };
+        this.selectionManager.options = mergeOptions(this.selectionManager.options, newOptions.selection);
 
         // Re-initialize if enabled state changed
         if (newOptions.selection.enabled !== undefined) {
@@ -6741,6 +7508,7 @@
     enableSelection() {
       if (this.selectionManager) {
         this.selectionManager.enable();
+        this._syncSelectionOptions();
       }
     }
 
@@ -6750,6 +7518,7 @@
     disableSelection() {
       if (this.selectionManager) {
         this.selectionManager.disable();
+        this._syncSelectionOptions();
       }
     }
 
@@ -6760,7 +7529,25 @@
     setSelectionMode(mode) {
       if (this.selectionManager) {
         this.selectionManager.setMode(mode);
+        this._syncSelectionOptions();
       }
+    }
+
+    /**
+     * The selection manager keeps its own copy of the selection options:
+     * show its current state in getOptions() too
+     * @private
+     */
+    _syncSelectionOptions() {
+      const {
+        enabled,
+        mode
+      } = this.selectionManager.options;
+      this.options.selection = {
+        ...(isPlainObject(this.options.selection) ? this.options.selection : {}),
+        enabled,
+        mode
+      };
     }
 
     /**
@@ -6769,8 +7556,12 @@
      * @returns {Number} Number of rows selected
      */
     selectAllRows() {
-      if (!this.selectionManager) {
+      if (!this.selectionManager || !this.selectionManager.options.enabled) {
         console.warn('TablixJS: Selection is not enabled. Set selection.enabled to true in options.');
+        return 0;
+      }
+      if (this.selectionManager.options.mode !== 'multi') {
+        console.warn('TablixJS: selectAllRows() needs selection.mode "multi".');
         return 0;
       }
 
@@ -6781,9 +7572,8 @@
         return 0;
       }
 
-      // Extract all IDs from current data
-      const dataIdKey = this.options.selection.dataIdKey || 'id';
-      const allIds = allData.map(row => String(row[dataIdKey]));
+      // Extract all IDs the same way the selection manager does (dataIdKey, or a row hash without it)
+      const allIds = allData.map(row => this.selectionManager.getRowId(row));
 
       // Select all rows
       this.selectionManager.selectRows(allIds);
@@ -6824,8 +7614,29 @@
       // Ensure language translations are available
       this.ensureLanguageTranslations(language);
 
-      // Re-render table to apply new translations
-      this.refreshTable();
+      // Re-render table to apply new translations (no new server request)
+      return this._rerender();
+    }
+
+    /**
+     * Render the current rows again, e.g. after a language change.
+     * In server mode the rows already loaded are reused, so no request is sent.
+     * @private
+     * @returns {Promise<void>}
+     */
+    _rerender() {
+      if (this._destroyed) {
+        return Promise.resolve();
+      }
+      if (this._isServerMode()) {
+        // Before the first load finishes there is nothing to re-render:
+        // init() renders with the current language when the data arrives
+        if (this.stateManager.isReady()) {
+          this.renderer.renderTable(this.dataManager.getData());
+        }
+        return Promise.resolve();
+      }
+      return this.refreshTable();
     }
 
     /**
@@ -6849,7 +7660,6 @@
         try {
           const translations = languageLoaders[language]();
           this.localization.addTranslations(language, translations);
-          console.log(`TablixJS: Auto-loaded ${language} translations`);
         } catch (error) {
           console.warn(`TablixJS: Failed to auto-load ${language} translations:`, error);
         }
@@ -6864,8 +7674,8 @@
     addTranslations(language, translations) {
       this.localization.addTranslations(language, translations);
       // If we just added translations for the current language, re-render
-      if (language === this.localization.getCurrentLanguage()) {
-        this.refreshTable();
+      if (typeof language === 'string' && language.toLowerCase().trim() === this.localization.getCurrentLanguage()) {
+        this._rerender();
       }
     }
 
@@ -6884,7 +7694,6 @@
       if (setAsCurrent) {
         this.setLanguage(language);
       }
-      console.log(`TablixJS: Language pack '${language}' added successfully`);
     }
 
     /**
@@ -6933,29 +7742,26 @@
     }
 
     /**
-     * Destroy the table and clean up all resources
+     * Destroy the table and clean up all resources.
+     * Safe to call more than once.
      */
     destroy() {
-      // Clean up virtual scrolling
-      if (this.virtualScrollManager) {
-        this.virtualScrollManager.destroy();
+      if (this._destroyed) {
+        return;
       }
+      this._destroyed = true;
 
-      // Clean up other managers
-      if (this.selectionManager) {
-        this.selectionManager.destroy && this.selectionManager.destroy();
-      }
-      if (this.searchManager) {
-        this.searchManager.destroy && this.searchManager.destroy();
-      }
-      if (this.filterManager) {
-        this.filterManager.destroy && this.filterManager.destroy();
-      }
-      if (this.sortingManager) {
-        this.sortingManager.destroy && this.sortingManager.destroy();
-      }
-      if (this.paginationManager) {
-        this.paginationManager.destroy && this.paginationManager.destroy();
+      // Destroy managers (the filter UI holds a document-level click listener)
+      const managers = [this.filterUI, this.virtualScrollManager, this.selectionManager, this.searchManager, this.filterManager, this.sortingManager, this.paginationManager];
+      managers.forEach(manager => {
+        if (manager && typeof manager.destroy === 'function') {
+          manager.destroy();
+        }
+      });
+
+      // Drop every registered event listener, including the ones added by managers
+      if (this.eventManager) {
+        this.eventManager.clear();
       }
 
       // Clear container
@@ -6964,6 +7770,7 @@
       }
 
       // Clear references
+      this.filterUI = null;
       this.virtualScrollManager = null;
       this.selectionManager = null;
       this.searchManager = null;
@@ -6974,319 +7781,278 @@
       this.renderer = null;
       this.eventManager = null;
     }
+  }
 
-    /**
-     * Destroy table and clean up event listeners
-     */
-    destroy() {
-      // Clean up any event listeners
-      const paginationContainer = this.container.querySelector('.tablix-pagination');
-      if (paginationContainer) {
-        paginationContainer.removeEventListener('click', this._paginationClickHandler);
+  // Library version (keep in sync with package.json)
+  const version = '1.1.2';
+
+  /**
+   * TablixJS jQuery plugin: the one implementation behind every jQuery entry point
+   * (src/jquery/index.js, plugin-standalone.js and tablixjs-jquery.js).
+   *
+   * Usage:
+   *   $('#myTable').tablixJS({ data, columns });          // create (chainable)
+   *   $('#myTable').tablixJS('loadData', newData);         // action on every element (chainable)
+   *   const rows = $('#myTable').tablixJS('getData');      // value from the first element
+   *   $('#myTable').tablixJS('ready').then(table => ...);  // Promise of the first load
+   *   $('#myTable').on('tablixjs:afterLoad', (event, payload, table) => ...);
+   *   $('#myTable').tablixJS('destroy');
+   */
+
+  const PLUGIN_NAME = 'tablixJS';
+
+  // Data key for storing TablixJS instances
+  const DATA_KEY = 'tablixjs-instance';
+
+  // Methods that return a value: called on the first element only, the value is returned.
+  // Every other public Table method is chainable and runs on every element.
+  const VALUE_METHODS = new Set(['getData', 'getOriginalData', 'getSelectedData', 'getSelectedIds', 'getSelectionCount', 'isRowSelected', 'selectAllRows', 'getPaginationInfo', 'getSearchTerm', 'getSearchInfo', 'getActiveFilters', 'getColumnFilter', 'getSortState', 'getOptions', 'getCurrentLanguage', 'getAvailableLanguages', 'hasLanguage', 't', 'formatDate', 'formatNumber']);
+
+  // Older names that the plugin keeps accepting
+  const METHOD_ALIASES = {
+    reload: 'loadData',
+    refresh: 'refreshTable'
+  };
+
+  // Table methods that are not part of the public API
+  const HIDDEN_METHODS = new Set(['constructor', 'init']);
+
+  // Table events sent on as jQuery events named 'tablixjs:<event>'.
+  // Handlers get (event, payload, table).
+  const FORWARDED_EVENTS = ['beforeLoad', 'afterLoad', 'loadError', 'beforeServerLoad', 'afterServerLoad', 'serverLoadError', 'beforeRefresh', 'afterRefresh', 'afterRender', 'beforeFilter', 'afterFilter', 'beforeSearch', 'afterSearch', 'beforeSort', 'afterSort', 'beforePageChange', 'afterPageChange', 'beforePageSizeChange', 'afterPageSizeChange', 'beforeSelect', 'afterSelect', 'selectAll', 'rowClick', 'afterExport'];
+
+  // Older jQuery event names, sent together with the event they stand for
+  const EVENT_ALIASES = {
+    afterSelect: 'selectionChanged'
+  };
+
+  /**
+   * Find jQuery: a global jQuery, or the 'jquery' module where require() exists
+   * @returns {Function|null}
+   */
+  function findJQuery() {
+    const root = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : {};
+    const candidates = [root.jQuery, root.$];
+    if (typeof require === 'function') {
+      try {
+        candidates.push(require('jquery'));
+      } catch (e) {
+        // jQuery is optional
       }
-
-      // Destroy managers
-      if (this.selectionManager) {
-        this.selectionManager.destroy();
-      }
-
-      // Clear container
-      this.container.innerHTML = '';
-
-      // Clear references
-      this.dataManager = null;
-      this.renderer = null;
-      this.eventManager = null;
-      this.paginationManager = null;
-      this.sortingManager = null;
-      this.selectionManager = null;
     }
+    return candidates.find(candidate => typeof candidate === 'function' && candidate.fn) || null;
   }
 
   /**
-   * TablixJS jQuery Wrapper for Bundled Version
-   * This version directly imports the Table class instead of looking for globals
+   * Register $.fn.tablixJS on the given jQuery
+   * @param {Function} $ - jQuery
+   * @param {Function} Table - TablixJS Table class
+   * @returns {boolean} true when the plugin was registered
    */
-
-
-  /**
-   * Initialize jQuery wrapper with direct Table class reference
-   * This function is called by the bundle to set up the jQuery plugin
-   */
-  function initializeJQueryWrapper() {
-    // Get jQuery from various sources
-    const $ = typeof window !== 'undefined' && (window.jQuery || window.$) || typeof global !== 'undefined' && (global.jQuery || global.$) || (typeof require === 'function' ? (() => {
-      try {
-        return require('jquery');
-      } catch (e) {
-        return null;
-      }
-    })() : null);
-    if (!$) {
-      // jQuery not available - this is OK, just don't register the plugin
-      console.warn('TablixJS jQuery wrapper: jQuery is not available. The wrapper will not be registered.');
+  function installTablixJQuery($, Table) {
+    if (typeof $ !== 'function' || !$.fn) {
+      return false;
+    }
+    if (typeof Table !== 'function') {
+      console.error('TablixJS jQuery plugin: the TablixJS Table class is not available.');
       return false;
     }
 
-    // Plugin name
-    const PLUGIN_NAME = 'tablixJS';
-
-    // Data key for storing TablixJS instances
-    const DATA_KEY = 'tablixjs-instance';
+    // Loaded twice (e.g. bundle and standalone plugin): keep the tables and defaults
+    // of the first registration, so destroyAll() still finds every table
+    const previous = $.fn[PLUGIN_NAME];
+    const registry = previous && previous._registry instanceof Map ? previous._registry : new Map();
 
     /**
-     * TablixJS jQuery Plugin
-     * @param {Object|String} options - Configuration options or method name
-     * @param {...*} args - Additional arguments for method calls
-     * @returns {jQuery|*} - jQuery chainable object or method result
+     * @param {Object|String} [optionsOrMethod] - Options to create a table, or a method name
+     * @param {...*} args - Method arguments
+     * @returns {jQuery|*} The jQuery set, or the method's value for value methods
      */
-    $.fn[PLUGIN_NAME] = function (options, ...args) {
-      // Handle method calls on existing instances
-      if (typeof options === 'string') {
-        const method = options;
-        const $element = $(this.first()); // Use first element for method calls
-        const instance = $element.data(DATA_KEY);
-        if (!instance) {
-          console.error(`TablixJS: Cannot call method '${method}' - table not initialized`);
-          return this;
-        }
-
-        // Methods that return data (not chainable)
-        const dataReturningMethods = ['getData', 'getSelectedData', 'getSelectedIds', 'getPaginationInfo', 'getSearchTerm', 'getSearchInfo', 'getActiveFilters', 'getColumnFilter', 'getSortState', 'getSelectionCount', 'isRowSelected'];
-        if (dataReturningMethods.includes(method)) {
-          switch (method) {
-            case 'getData':
-              return instance.getData();
-            case 'getSelectedData':
-              return instance.getSelectedData();
-            case 'getSelectedIds':
-              return instance.getSelectedIds();
-            case 'getPaginationInfo':
-              return instance.getPaginationInfo();
-            case 'getSearchTerm':
-              return instance.getSearchTerm();
-            case 'getSearchInfo':
-              return instance.getSearchInfo();
-            case 'getActiveFilters':
-              return instance.getActiveFilters();
-            case 'getColumnFilter':
-              return instance.getColumnFilter(args[0]);
-            case 'getSortState':
-              return instance.getSortState();
-            case 'getSelectionCount':
-              return instance.getSelectionCount();
-            case 'isRowSelected':
-              return instance.isRowSelected(args[0]);
-            default:
-              return undefined;
-          }
-        }
-
-        // Methods that don't return data (chainable)
-        switch (method) {
-          case 'destroy':
-            instance.destroy();
-            $element.removeData(DATA_KEY);
-            break;
-          case 'reload':
-          case 'loadData':
-            const newData = args[0];
-            if (newData) {
-              instance.loadData(newData);
-            }
-            break;
-          case 'clearSelection':
-            instance.clearSelection();
-            break;
-          case 'refresh':
-            instance.refreshTable();
-            break;
-          case 'selectRows':
-            instance.selectRows(args[0]);
-            break;
-          case 'deselectRows':
-            instance.deselectRows(args[0]);
-            break;
-          case 'selectAllRows':
-            instance.selectAllRows();
-            break;
-          case 'clearSearch':
-            instance.clearSearch();
-            break;
-          case 'setSearchTerm':
-            instance.setSearchTerm(args[0]);
-            break;
-          case 'applyFilter':
-            instance.applyFilter(args[0], args[1]);
-            break;
-          case 'clearFilter':
-            instance.clearFilter(args[0]);
-            break;
-          case 'clearAllFilters':
-            instance.clearAllFilters();
-            break;
-          case 'sort':
-            instance.sort(args[0], args[1]);
-            break;
-          case 'toggleSort':
-            instance.toggleSort(args[0]);
-            break;
-          case 'clearSorting':
-            instance.clearSorting();
-            break;
-          case 'nextPage':
-            instance.nextPage();
-            break;
-          case 'prevPage':
-            instance.prevPage();
-            break;
-          case 'firstPage':
-            instance.firstPage();
-            break;
-          case 'lastPage':
-            instance.lastPage();
-            break;
-          case 'goToPage':
-            instance.goToPage(args[0]);
-            break;
-          case 'changePageSize':
-            instance.changePageSize(args[0]);
-            break;
-          default:
-            console.warn(`TablixJS: Unknown method '${method}'`);
-        }
-
-        // Return jQuery object for chaining for non-data methods
+    function plugin(optionsOrMethod, ...args) {
+      if (typeof optionsOrMethod === 'string') {
+        return callMethod(this, optionsOrMethod, args);
+      }
+      if (optionsOrMethod !== undefined && !isPlainObject(optionsOrMethod)) {
+        console.error('TablixJS: $.fn.tablixJS() takes an options object or a method name.');
         return this;
       }
-
-      // Initialize new instances (chainable)
       return this.each(function () {
-        const $element = $(this);
-        initializeTable($element, options);
+        initialize($(this), optionsOrMethod || {});
       });
-    };
+    }
+    function isPublicMethod(name) {
+      return typeof name === 'string' && !name.startsWith('_') && !HIDDEN_METHODS.has(name) && typeof Table.prototype[name] === 'function';
+    }
+    function callMethod($set, name, args) {
+      const method = METHOD_ALIASES[name] || name;
+      if (method === 'getInstance') {
+        return plugin.getInstance($set);
+      }
 
-    /**
-     * Initialize table instance
-     * @private
-     */
-    function initializeTable($element, options = {}) {
-      // Get existing instance
-      const existingInstance = $element.data(DATA_KEY);
+      // Promise that resolves with the table when its first load is done
+      if (method === 'ready') {
+        const instance = $set.first().data(DATA_KEY);
+        return instance ? instance.ready : Promise.reject(new Error('TablixJS: "ready" called on an element without a table.'));
+      }
+      if (!isPublicMethod(method)) {
+        console.error(`TablixJS: Unknown method "${name}".`);
+        return VALUE_METHODS.has(method) ? undefined : $set;
+      }
+      if (VALUE_METHODS.has(method)) {
+        const $first = $set.first();
+        const instance = $first.data(DATA_KEY);
+        if (!instance) {
+          if ($first.length) {
+            console.error(`TablixJS: Cannot call method "${name}" on uninitialized element.`);
+          }
+          return undefined;
+        }
+        return instance[method](...args);
+      }
 
-      // If instance already exists, destroy it first
-      if (existingInstance) {
+      // Actions run on every element of the set
+      $set.each(function () {
+        const $element = $(this);
+        const instance = $element.data(DATA_KEY);
+        if (!instance) {
+          console.error(`TablixJS: Cannot call method "${name}" on uninitialized element.`);
+          return;
+        }
+        if (method === 'destroy') {
+          destroyElement($element, instance);
+          return;
+        }
+        const result = instance[method](...args);
+        // A chained call cannot hand back the Promise: report a failure instead of leaving an
+        // unhandled rejection. Use 'getInstance' to await a method.
+        if (result && typeof result.then === 'function') {
+          result.then(undefined, error => {
+            console.error(`TablixJS: "${name}" failed:`, error);
+          });
+        }
+      });
+      return $set;
+    }
+    function initialize($element, options) {
+      const existing = $element.data(DATA_KEY);
+      if (existing) {
         console.warn('TablixJS: Reinitializing existing table instance.');
-        existingInstance.destroy();
+        destroyElement($element, existing);
       }
-
-      // Normalize options structure
-      const normalizedOptions = normalizeOptions(options);
-      try {
-        // Create new TablixJS instance using direct Table class reference
-        const instance = new Table($element[0], normalizedOptions);
-
-        // Store instance reference
-        $element.data(DATA_KEY, instance);
-
-        // Set up jQuery-specific event forwarding
-        setupJQueryEventForwarding($element, instance);
-      } catch (error) {
-        console.error('TablixJS: Failed to initialize table:', error);
-      }
+      const instance = new Table($element[0], normalizeOptions(options));
+      $element.data(DATA_KEY, instance);
+      registry.set($element[0], instance);
+      forwardEvents($element, instance);
     }
 
     /**
-     * Normalize options to handle jQuery-specific patterns
-     * @private
+     * $.fn.tablixJS.defaults, then the options; the older form { options: {...} } is merged on top
      */
     function normalizeOptions(options) {
-      // Handle jQuery-style option patterns
-      const normalized = {
-        ...options
-      };
-
-      // Convert jQuery elements to DOM elements
-      if (options.container && options.container.jquery) {
-        normalized.container = options.container[0];
+      const {
+        options: nested,
+        ...rest
+      } = options;
+      const defaults = isPlainObject(plugin.defaults) ? plugin.defaults : {};
+      let normalized = mergeOptions(defaults, rest);
+      if (isPlainObject(nested)) {
+        normalized = mergeOptions(normalized, nested);
       }
       return normalized;
     }
-
-    /**
-     * Set up jQuery event forwarding
-     * @private
-     */
-    function setupJQueryEventForwarding($element, instance) {
-      // Forward TablixJS events as jQuery events
-      const eventsToForward = ['beforeLoad', 'afterLoad', 'loadError', 'beforeSort', 'afterSort', 'beforeFilter', 'afterFilter', 'beforePageChange', 'afterPageChange', 'selectionChanged', 'selectAll'];
-      eventsToForward.forEach(eventName => {
-        instance.on(eventName, data => {
-          $element.trigger(`tablixjs:${eventName}`, data);
+    function forwardEvents($element, instance) {
+      FORWARDED_EVENTS.forEach(eventName => {
+        instance.on(eventName, payload => {
+          $element.trigger(`tablixjs:${eventName}`, [payload, instance]);
+          if (EVENT_ALIASES[eventName]) {
+            $element.trigger(`tablixjs:${EVENT_ALIASES[eventName]}`, [payload, instance]);
+          }
         });
       });
+
+      // The table sends beforeLoad for its first load from its constructor, before these
+      // listeners exist: send it on here. The load itself is still running.
+      $element.trigger('tablixjs:beforeLoad', [{
+        source: 'initialization'
+      }, instance]);
+
+      // 'tablixjs:ready' once the first load and render are done (failures send 'tablixjs:loadError')
+      instance.ready.then(() => {
+        if ($element.data(DATA_KEY) === instance) {
+          $element.trigger('tablixjs:ready', [instance]);
+        }
+      }, () => {});
+    }
+    function destroyElement($element, instance) {
+      instance.destroy();
+      $element.removeData(DATA_KEY);
+      registry.delete($element[0]);
     }
 
-    // jQuery plugin static methods
+    // Static methods and properties
+    plugin.version = version;
+    plugin.Table = Table;
+    plugin.defaults = previous && isPlainObject(previous.defaults) ? previous.defaults : {};
+    plugin._registry = registry;
 
     /**
-     * Get TablixJS instance from element
-     * @param {jQuery|String} element - jQuery element or selector
-     * @returns {Object|null} - TablixJS instance or null
+     * Get the TablixJS instance of the first element
+     * @param {jQuery|String|Element} element - jQuery set, selector or element
+     * @returns {Table|null}
      */
-    $.fn[PLUGIN_NAME].getInstance = function (element) {
-      const $el = $(element);
-      return $el.length > 0 ? $el.data(DATA_KEY) : null;
+    plugin.getInstance = function (element) {
+      const $element = $(element).first();
+      return $element.length && $element.data(DATA_KEY) || null;
     };
 
     /**
-     * Check if element has TablixJS initialized
-     * @param {jQuery|String} element - jQuery element or selector
-     * @returns {Boolean} - True if initialized
+     * Check whether the first element has a table
+     * @param {jQuery|String|Element} element - jQuery set, selector or element
+     * @returns {boolean}
      */
-    $.fn[PLUGIN_NAME].isInitialized = function (element) {
-      const $el = $(element);
-      return $el.length > 0 && !!$el.data(DATA_KEY);
+    plugin.isInitialized = function (element) {
+      return !!plugin.getInstance(element);
     };
 
     /**
-     * Destroy all TablixJS instances on the page
+     * Destroy every table made by the plugin, also those whose element was already
+     * removed from the page
+     * @returns {number} Number of tables destroyed
      */
-    $.fn[PLUGIN_NAME].destroyAll = function () {
-      $(`[data-${DATA_KEY}]`).each(function () {
-        const $el = $(this);
-        const instance = $el.data(DATA_KEY);
-        if (instance) {
-          instance.destroy();
-          $el.removeData(DATA_KEY);
-        }
+    plugin.destroyAll = function () {
+      const entries = Array.from(registry.entries());
+      entries.forEach(([element, instance]) => {
+        destroyElement($(element), instance);
       });
+      return entries.length;
     };
-    console.log('TablixJS jQuery plugin initialized successfully (bundled version)');
+    $.fn[PLUGIN_NAME] = plugin;
     return true;
   }
 
   /**
-   * TablixJS jQuery Wrapper Bundle
-   * This file bundles TablixJS core with the jQuery wrapper for standalone use
+   * TablixJS jQuery bundle (dist/tablix.jquery.js)
+   * TablixJS core together with the jQuery plugin: load jQuery first, then this file.
    */
 
 
-  // Create TablixJS object with both the Table class and named export
+  // TablixJS is the Table class; TablixJS.Table is the same class
   const TablixJS = Table;
   TablixJS.Table = Table;
 
-  // Expose TablixJS globally FIRST (before importing jQuery wrapper)
+  // Expose TablixJS globally
   if (typeof window !== 'undefined') {
     window.TablixJS = TablixJS;
-  } else if (typeof global !== 'undefined') {
-    global.TablixJS = TablixJS;
+  } else if (typeof globalThis !== 'undefined') {
+    globalThis.TablixJS = TablixJS;
   }
-
-  // Initialize the jQuery wrapper (this ensures the function is called and not tree-shaken)
-  const jQueryWrapperInitialized = initializeJQueryWrapper();
-  console.log('TablixJS jQuery bundle initialized:', jQueryWrapperInitialized);
+  const $ = findJQuery();
+  if ($) {
+    installTablixJQuery($, Table);
+  } else {
+    // jQuery not available - TablixJS still works, without $.fn.tablixJS
+    console.warn('TablixJS jQuery wrapper: jQuery is not available. The wrapper will not be registered.');
+  }
 
   return TablixJS;
 

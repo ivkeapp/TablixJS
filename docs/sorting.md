@@ -234,7 +234,7 @@ const table = new Table('#myTable', {
     enabled: true,
     mode: 'server',
     serverSortLoader: async (params) => {
-      // params contains: { sorts, filters, page, pageSize }
+      // params contains: { page, pageSize, sort, filters, search }
       const response = await fetch('/api/data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -255,15 +255,19 @@ const table = new Table('#myTable', {
 ### Server Request Format
 ```javascript
 {
-  sorts: [
-    { column: 'name', direction: 'asc' },
-    { column: 'salary', direction: 'desc' }
-  ],
-  filters: { department: 'Engineering' },
   page: 1,
-  pageSize: 10
+  pageSize: 10,
+  sort: { column: 'name', direction: 'asc' },   // {} when the table is not sorted
+  filters: {                                     // column filters, {} when there are none
+    department: { type: 'value', values: ['Engineering'] }
+  },
+  search: ''                                     // global search term
 }
 ```
+
+The loader returns one page: `{ data: [...rows of this page], totalRows: number }`. The server pages the rows, also when `pagination.mode` is left at `'client'`.
+
+Every server loader (`serverSortLoader`, `serverFilterLoader`, `pagination.serverDataLoader`) gets the same parameters. The table uses `serverFilterLoader` while a filter is active, `serverSortLoader` while a sort is active, and `serverDataLoader` otherwise. When only one loader is set, it answers every request, including the first load.
 
 ## User Interaction
 

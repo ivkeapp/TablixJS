@@ -233,18 +233,22 @@ export default class FilterUI {
     }
     
     const safeColumnName = this.escapeHtml(columnName);
+    // A table shows one filter dropdown at a time: the table's id prefix keeps ids unique
+    // on the page (a column name may also contain characters an id cannot have)
+    const idPrefix = `${this.table._uid}-filter`;
     let html = `
       <div class="tablix-filter-search">
         <input type="text"
-               id="tablix-filter-search-${safeColumnName}"
+               id="${idPrefix}-search"
                name="filter-search-${safeColumnName}"
                placeholder="${this.escapeHtml(this.table.t('filter.searchValues'))}"
+               aria-label="${this.escapeHtml(this.table.t('filter.searchValues'))}"
                class="tablix-filter-search-input">
       </div>
       <div class="tablix-filter-select-all">
         <label>
           <input type="checkbox"
-                 id="tablix-filter-select-all-${safeColumnName}"
+                 id="${idPrefix}-select-all"
                  name="filter-select-all-${safeColumnName}"
                  class="tablix-filter-select-all-checkbox"> ${this.table.t('filter.selectAll')}
         </label>
@@ -254,7 +258,7 @@ export default class FilterUI {
 
     uniqueValues.forEach((value, index) => {
       const isChecked = selectedValues.includes(value);
-      const valueId = `tablix-filter-value-${safeColumnName}-${index}`;
+      const valueId = `${idPrefix}-value-item-${index}`;
       html += `
         <label class="tablix-filter-value-item">
           <input type="checkbox"
@@ -306,11 +310,13 @@ export default class FilterUI {
     const needsValue = condition.operator && 
       !['none', 'isEmpty', 'isNotEmpty'].includes(condition.operator);
     
+    const idPrefix = `${this.table._uid}-filter`;
     let html = `
       <div class="tablix-filter-condition" data-index="${index}">
-        <select class="tablix-filter-operator" 
-                id="tablix-filter-operator-${index}" 
-                name="filter-operator-${index}">
+        <select class="tablix-filter-operator"
+                id="${idPrefix}-operator-${index}"
+                name="filter-operator-${index}"
+                aria-label="${this.escapeHtml(this.table.t('filter.filterByCondition'))}">
     `;
     
     Object.entries(operators).forEach(([key, op]) => {
@@ -322,11 +328,12 @@ export default class FilterUI {
     
     html += `
         </select>
-        <input type="text" 
-               id="tablix-filter-value-${index}" 
+        <input type="text"
+               id="${idPrefix}-value-${index}"
                name="filter-value-${index}"
-               class="tablix-filter-value" 
-               placeholder="${this.table.t('filter.value')}" 
+               class="tablix-filter-value"
+               aria-label="${this.escapeHtml(this.table.t('filter.value'))}"
+               placeholder="${this.escapeHtml(this.table.t('filter.value'))}"
                value="${this.escapeHtml(condition.value || '')}"
                ${needsValue ? '' : 'disabled'}>
         <button class="tablix-filter-remove-condition" 
@@ -551,7 +558,10 @@ export default class FilterUI {
    */
   addCondition(conditionPanel) {
     const conditionsContainer = conditionPanel.querySelector('.tablix-filter-conditions');
-    const newIndex = conditionsContainer.children.length;
+    // After a removed row the count may already be in use: number after the highest index
+    const indexes = Array.from(conditionsContainer.querySelectorAll('.tablix-filter-condition'))
+      .map(row => Number(row.dataset.index) || 0);
+    const newIndex = indexes.length ? Math.max(...indexes) + 1 : 0;
     
     const conditionHtml = this.renderConditionRow({ operator: 'none', value: '' }, newIndex);
     conditionsContainer.insertAdjacentHTML('beforeend', conditionHtml);
