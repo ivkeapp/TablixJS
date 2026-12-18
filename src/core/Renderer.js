@@ -1,4 +1,4 @@
-import { escapeHtml } from './utils.js';
+import { escapeHtml, isInteractiveTarget, toCsvField } from './utils.js';
 
 export default class Renderer {
   constructor(table) {
@@ -173,8 +173,9 @@ export default class Renderer {
       this.bindSortEvents();
     }
 
-    // Bind row click events if selection is enabled
-    if (this.table.selectionManager && this.table.selectionManager.options.enabled) {
+    // Bind row click events for selection. The handler checks at click time whether selection
+    // is on, so enableSelection() works without a re-render. Virtual scrolling handles its own clicks.
+    if (this.table.selectionManager && !isVirtualScrollEnabled) {
       this.bindRowClickEvents();
     }
 
@@ -408,6 +409,13 @@ export default class Renderer {
       html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="refresh" title="${this.table.t('controls.refresh')}">⟳</button>`;
       html += '</div>';
     }
+
+    // Export control: CSV of every row that passes the filters and search
+    if (controlsOptions.export) {
+      html += '<div class="tablix-control-group tablix-export-group">';
+      html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="export" title="${this.escapeHtml(this.table.t('controls.export'))}">CSV</button>`;
+      html += '</div>';
+    }
     
     html += '</div>'; // Close left controls
     
@@ -519,32 +527,10 @@ export default class Renderer {
    */
   handleExport() {
     const data = this.table.getData();
-    const columns = this.table.options.columns || [];
-    
-    // Simple CSV export
-    let csv = columns.map(col => col.title || col.name).join(',') + '\n';
-    
-    data.forEach(row => {
-      const values = columns.map(col => {
-        const value = row[col.name];
-        
-        // Handle complex objects
-        if (typeof value === 'object' && value !== null && !(value instanceof Date)) {
-          return `"${JSON.stringify(value).replace(/"/g, '""')}"`;
-        }
-        
-        // Simple CSV escaping for strings
-        if (typeof value === 'string' && value.includes(',')) {
-          return `"${value.replace(/"/g, '""')}"`;
-        }
-        
-        return value;
-      });
-      csv += values.join(',') + '\n';
-    });
+    const csv = this.buildCsv(data);
     
     // Download CSV
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -555,6 +541,23 @@ export default class Renderer {
     URL.revokeObjectURL(url);
     
     this.table.eventManager.trigger('afterExport', { data, format: 'csv' });
+  }
+
+  /**
+   * Build CSV text (RFC 4180) for rows: a header line with the column titles, then one line per row
+   * @param {Array} data - Rows to export
+   * @returns {string} CSV text, starting with a UTF-8 byte order mark
+   */
+  buildCsv(data) {
+    const columns = this.table.options.columns || [];
+    const lines = [columns.map(col => toCsvField(col.title || col.name))];
+
+    data.forEach(row => {
+      lines.push(columns.map(col => toCsvField(row[col.name])));
+    });
+
+    // The byte order mark makes Excel read the file as UTF-8 (č, ć, š, ž, đ)
+    return '\uFEFF' + lines.map(fields => fields.join(',')).join('\r\n') + '\r\n';
   }
 
   /**
@@ -604,8 +607,14 @@ export default class Renderer {
     if (!tbody) return;
 
     tbody.addEventListener('click', (e) => {
+      const selectionManager = this.table.selectionManager;
+      if (!selectionManager || !selectionManager.options.enabled) return;
+
       const row = e.target.closest('.tablix-row');
       if (!row || row.classList.contains('tablix-empty-row')) return;
+
+      // Links, buttons and form fields in a cell keep working and do not select the row
+      if (isInteractiveTarget(e.target, row)) return;
 
       const globalRowIndex = parseInt(row.dataset.rowIndex, 10);
       if (isNaN(globalRowIndex)) return;

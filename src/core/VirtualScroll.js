@@ -1,3 +1,5 @@
+import { isInteractiveTarget } from './utils.js';
+
 /**
  * VirtualScrollManager - High-performance virtual scrolling for large datasets
  * 
@@ -106,6 +108,9 @@ export default class VirtualScrollManager {
     this.rowClickHandler = (event) => {
       const row = event.target.closest('.tablix-row');
       if (!row) return;
+
+      // Links, buttons and form fields in a cell keep working and do not select the row
+      if (isInteractiveTarget(event.target, row)) return;
 
       // Skip click handling if we just finished a drag
       if (this.justFinishedDrag) {
@@ -372,6 +377,9 @@ export default class VirtualScrollManager {
       
       const row = event.target.closest('.tablix-row');
       if (!row || row.classList.contains('tablix-empty-row')) return;
+
+      // Pressing on a link, button or form field must not start a drag
+      if (isInteractiveTarget(event.target, row)) return;
 
       const virtualIndex = parseInt(row.getAttribute('data-virtual-index'));
       if (isNaN(virtualIndex)) return;

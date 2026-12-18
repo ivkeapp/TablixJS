@@ -20,6 +20,59 @@ export function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, char => HTML_ESCAPES[char]);
 }
 
+// Elements that handle their own clicks: a click on them must not select the row
+const INTERACTIVE_SELECTOR = [
+  'a[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary',
+  '[contenteditable=""]', '[contenteditable="true"]', '[data-tablix-no-select]'
+].join(', ');
+
+/**
+ * Check whether an event started on a link, button, form field or other element
+ * that handles its own clicks (or one marked with data-tablix-no-select)
+ * @param {EventTarget} target - Event target
+ * @param {Element} [boundary] - Only count elements inside this one (e.g. the row)
+ * @returns {boolean} True when the row should ignore the event
+ */
+export function isInteractiveTarget(target, boundary) {
+  const element = target && target.nodeType === 3 ? target.parentElement : target;
+  if (!element || typeof element.closest !== 'function') return false;
+  const interactive = element.closest(INTERACTIVE_SELECTOR);
+  return !!interactive && (!boundary || boundary.contains(interactive));
+}
+
+// Text a spreadsheet would run as a formula
+const FORMULA_START = /^[=+\-@\t\r]/;
+// Signed numbers and phone numbers ("-5", "+381 11 123 4567") are data, not formulas
+const SIGNED_NUMBER = /^[+-][\d\s().,]*$/;
+
+/**
+ * Format one CSV field (RFC 4180): fields with a comma, quote or line break are quoted.
+ * Text starting like a formula (=, +, -, @) gets a leading ' so a spreadsheet shows it as text.
+ * @param {*} value - Cell value
+ * @returns {string} CSV field
+ */
+export function toCsvField(value) {
+  if (value === null || value === undefined) return '';
+
+  let text;
+  if (value instanceof Date) {
+    text = isNaN(value.getTime()) ? '' : value.toISOString();
+  } else if (typeof value === 'object') {
+    text = JSON.stringify(value);
+  } else {
+    text = String(value);
+  }
+
+  if (typeof value === 'string' && FORMULA_START.test(text) && !SIGNED_NUMBER.test(text)) {
+    text = "'" + text;
+  }
+
+  if (/[",\r\n]/.test(text)) {
+    text = '"' + text.replace(/"/g, '""') + '"';
+  }
+  return text;
+}
+
 /**
  * Check for an object literal ({} or Object.create(null)).
  * Arrays, DOM nodes, Dates and class instances are not plain objects.
