@@ -27,10 +27,14 @@ This folder contains comprehensive examples and tests for TablixJS functionality
 - **Features**: No framework dependencies
 - **Usage**: Standard web page integration
 
-### `react.html` - React Integration (in dev)
+### `react.html` - React Integration
 - **Purpose**: TablixJS in React applications
-- **Features**: React component wrapper
+- **Features**: A small React component around the core `Table` (create in `useEffect`, `destroy()` on unmount, `loadData()` for new rows); there is no React package yet
 - **Usage**: Modern React app integration
+
+### `jquery.html` - jQuery Quick Start
+- **Purpose**: The shortest jQuery setup with `dist/tablix.jquery.min.js`
+- **Features**: Options, `tablixjs:*` events, value and chainable method calls
 
 ### `jquery-wrapper.html` - jQuery Integration ✅
 - **Purpose**: TablixJS with jQuery
@@ -73,8 +77,7 @@ This folder contains comprehensive examples and tests for TablixJS functionality
   - Duplicate request detection
   - State persistence verification
 - **Documentation**: `SERVER-SIDE-DEMO-README.md` - Complete testing guide
-- **Quick Start**: `QUICK-START.md` - 5-minute setup guide
-- **Backend**: `server-side-demo-backend.js` - Sample Express.js server
+- **Backend**: works without one (the requests are answered in the browser); `server-side-demo-backend.js` is an optional sample Express.js server (open the page with `?backend=http://localhost:3002`)
 - **What It Validates**:
   - Selection works on first load
   - Filter values populated immediately
@@ -169,8 +172,8 @@ npm run dev
 ### Basic Usage
 - `index.html`, `vanilla.html`, `playground.html`
 
-### Framework Integration (in dev)
-- `react.html`, `jquery.html`
+### Framework Integration
+- `react.html`, `jquery.html`, `jquery-wrapper.html`, `integration-demo.html`
 
 ### Core Features
 - `pagination.html`, `sorting-demo.html`, `filtering-demo.html`

@@ -73,16 +73,7 @@
     <div class="test-section">
         <h2>Test 1: jQuery Bundled Version (tablix.jquery.js)</h2>
         <div id="status1" class="status">Loading bundled version...</div>
-        <table id="table1">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Age</th>
-                    <th>City</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
+        <div id="table1"></div>
         <button onclick="testBundled()">Initialize Bundled</button>
         <button onclick="testBundledAPI()">Test API</button>
     </div>
@@ -91,16 +82,7 @@
     <div class="test-section">
         <h2>Test 2: jQuery Standalone Plugin</h2>
         <div id="status2" class="status">Loading standalone plugin...</div>
-        <table id="table2">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Age</th>
-                    <th>City</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
+        <div id="table2"></div>
         <button onclick="testStandalone()">Initialize Standalone</button>
         <button onclick="testMixedAPI()">Test Mixed API</button>
     </div>
@@ -131,6 +113,12 @@
             { name: 'Eva Brown', age: 29, city: 'Phoenix' }
         ];
 
+        const columns = [
+            { name: 'name', title: 'Name' },
+            { name: 'age', title: 'Age' },
+            { name: 'city', title: 'City' }
+        ];
+
         function updateStatus(id, message, type = 'success') {
             const statusEl = document.getElementById(id);
             statusEl.textContent = message;
@@ -139,10 +127,11 @@
 
         function testBundled() {
             try {
-                $('#table1').tablixjs({
+                $('#table1').tablixJS({
                     data: sampleData,
-                    sortable: true,
-                    filterable: true
+                    columns: columns,
+                    sorting: { enabled: true },
+                    filtering: { enabled: true }
                 });
                 updateStatus('status1', '✅ Bundled version initialized successfully!');
             } catch (error) {
@@ -153,7 +142,7 @@
 
         function testBundledAPI() {
             try {
-                const instance = $('#table1').data('tablixjs');
+                const instance = $('#table1').tablixJS('getInstance');
                 if (instance && instance.getData) {
                     const data = instance.getData();
                     updateStatus('status1', `✅ API working: ${data.length} rows found`);
@@ -168,10 +157,11 @@
 
         function testStandalone() {
             try {
-                $('#table2').tablixjs({
+                $('#table2').tablixJS({
                     data: sampleData,
-                    sortable: true,
-                    filterable: true
+                    columns: columns,
+                    sorting: { enabled: true },
+                    filtering: { enabled: true }
                 });
                 updateStatus('status2', '✅ Standalone plugin initialized successfully!');
             } catch (error) {
@@ -184,7 +174,7 @@
             try {
                 // Test jQuery access
                 const $table = $('#table2');
-                const jqueryInstance = $table.data('tablixjs');
+                const jqueryInstance = $table.tablixJS('getInstance');
                 
                 // Test vanilla access (if TablixJS is globally available)
                 const vanillaAvailable = typeof TablixJS !== 'undefined';
@@ -208,7 +198,7 @@
             const checks = {
                 'jQuery': typeof $ !== 'undefined',
                 'TablixJS (Global)': typeof TablixJS !== 'undefined',
-                'jQuery Plugin': typeof $.fn.tablixjs !== 'undefined',
+                'jQuery Plugin': typeof $.fn.tablixJS !== 'undefined',
                 'Window jQuery': typeof window.jQuery !== 'undefined'
             };
 
@@ -263,7 +253,7 @@
                 jQuery: typeof jQuery,
                 $: typeof $,
                 TablixJS: typeof TablixJS,
-                jQueryPlugin: typeof $.fn.tablixjs
+                jQueryPlugin: typeof $.fn.tablixJS
             });
         });
     </script>

@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TablixJS Integration Options Demo</title>
+    <link rel="stylesheet" href="../dist/tablixjs.css">
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -97,22 +98,14 @@
 &lt;script&gt;
     const table = new TablixJS.Table(document.getElementById('table1'), {
         data: data,
-        sortable: true
+        columns: columns,
+        sorting: { enabled: true }
     });
 &lt;/script&gt;
         </div>
         
         <div id="status1" class="status"></div>
-        <table id="table1">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Age</th>
-                    <th>City</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
+        <div id="table1"></div>
         
         <div class="button-group">
             <button onclick="initVanillaTable()">Initialize Vanilla Table</button>
@@ -129,24 +122,16 @@
 &lt;script src="https://code.jquery.com/jquery-3.6.0.min.js"&gt;&lt;/script&gt;
 &lt;script src="path/to/tablix.jquery.min.js"&gt;&lt;/script&gt;
 &lt;script&gt;
-    $('#table2').tablixjs({
+    $('#table2').tablixJS({
         data: data,
-        sortable: true
+        columns: columns,
+        sorting: { enabled: true }
     });
 &lt;/script&gt;
         </div>
         
         <div id="status2" class="status"></div>
-        <table id="table2">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Age</th>
-                    <th>City</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
+        <div id="table2"></div>
         
         <div class="button-group">
             <button onclick="initjQueryBundled()">Initialize jQuery Bundled</button>
@@ -164,24 +149,16 @@
 &lt;script src="path/to/tablixjs.umd.min.js"&gt;&lt;/script&gt;
 &lt;script src="path/to/tablix-jquery-plugin.min.js"&gt;&lt;/script&gt;
 &lt;script&gt;
-    $('#table3').tablixjs({
+    $('#table3').tablixJS({
         data: data,
-        sortable: true
+        columns: columns,
+        sorting: { enabled: true }
     });
 &lt;/script&gt;
         </div>
         
         <div id="status3" class="status"></div>
-        <table id="table3">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Age</th>
-                    <th>City</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
+        <div id="table3"></div>
         
         <div class="button-group">
             <button onclick="initjQueryStandalone()">Initialize jQuery Plugin</button>
@@ -200,23 +177,14 @@
     const table = new TablixJS.Table(element, options);
     
     // Add jQuery support if available
-    if (typeof $ !== 'undefined') {
+    if (window.jQuery && jQuery.fn.tablixJS) {
         // Enhanced with jQuery features
     }
 &lt;/script&gt;
         </div>
         
         <div id="status4" class="status"></div>
-        <table id="table4">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Age</th>
-                    <th>City</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
+        <div id="table4"></div>
         
         <div class="button-group">
             <button onclick="progressiveEnhancement()">Progressive Enhancement</button>
@@ -226,6 +194,11 @@
 
     <!-- Load jQuery -->
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+    <!-- TablixJS with the jQuery plugin (sets window.TablixJS and $.fn.tablixJS) -->
+    <script src="../dist/tablix.jquery.min.js"></script>
+    <!-- The standalone plugin may be loaded as well: it keeps the tables of the bundle -->
+    <script src="../dist/tablix-jquery-plugin.min.js"></script>
     
     <!-- Simulate different loading scenarios -->
     <script>
@@ -238,53 +211,11 @@
             { name: 'Eva Brown', age: 29, city: 'Phoenix' }
         ];
 
-        // Mock TablixJS for demonstration purposes
-        // In real usage, this would be loaded from the actual files
-        window.TablixJS = {
-            Table: class {
-                constructor(element, options) {
-                    this.element = element;
-                    this.options = options;
-                    this.data = options.data || [];
-                    this.render();
-                }
-                
-                render() {
-                    const tbody = this.element.querySelector('tbody');
-                    tbody.innerHTML = '';
-                    this.data.forEach(row => {
-                        const tr = document.createElement('tr');
-                        tr.innerHTML = `
-                            <td>${row.name}</td>
-                            <td>${row.age}</td>
-                            <td>${row.city}</td>
-                        `;
-                        tbody.appendChild(tr);
-                    });
-                }
-                
-                sort(column) {
-                    if (column === 'age') {
-                        this.data.sort((a, b) => a.age - b.age);
-                        this.render();
-                    }
-                }
-                
-                getData() {
-                    return this.data;
-                }
-            }
-        };
-
-        // Mock jQuery plugin registration
-        if (typeof $ !== 'undefined') {
-            $.fn.tablixjs = function(options) {
-                return this.each(function() {
-                    const instance = new TablixJS.Table(this, options);
-                    $(this).data('tablixjs', instance);
-                });
-            };
-        }
+        const columns = [
+            { name: 'name', title: 'Name' },
+            { name: 'age', title: 'Age' },
+            { name: 'city', title: 'City' }
+        ];
 
         // Demo functions
         let tables = {};
@@ -297,9 +228,11 @@
 
         function initVanillaTable() {
             try {
+                if (tables.vanilla) tables.vanilla.destroy();
                 tables.vanilla = new TablixJS.Table(document.getElementById('table1'), {
                     data: [...sampleData],
-                    sortable: true
+                    columns: columns,
+                    sorting: { enabled: true }
                 });
                 updateStatus('status1', '✅ Vanilla TablixJS initialized successfully!');
             } catch (error) {
@@ -309,7 +242,7 @@
 
         function sortVanillaTable() {
             if (tables.vanilla) {
-                tables.vanilla.sort('age');
+                tables.vanilla.sort('age', 'asc');
                 updateStatus('status1', '✅ Table sorted by age');
             } else {
                 updateStatus('status1', '❌ Please initialize table first', 'error');
@@ -318,9 +251,10 @@
 
         function initjQueryBundled() {
             try {
-                $('#table2').tablixjs({
+                $('#table2').tablixJS({
                     data: [...sampleData],
-                    sortable: true
+                    columns: columns,
+                    sorting: { enabled: true }
                 });
                 updateStatus('status2', '✅ jQuery bundled version initialized successfully!');
             } catch (error) {
@@ -329,9 +263,8 @@
         }
 
         function getjQueryBundledData() {
-            const instance = $('#table2').data('tablixjs');
-            if (instance) {
-                const data = instance.getData();
+            if ($.fn.tablixJS.isInitialized('#table2')) {
+                const data = $('#table2').tablixJS('getData');
                 updateStatus('status2', `✅ Table has ${data.length} rows`);
             } else {
                 updateStatus('status2', '❌ Please initialize table first', 'error');
@@ -340,9 +273,10 @@
 
         function initjQueryStandalone() {
             try {
-                $('#table3').tablixjs({
+                $('#table3').tablixJS({
                     data: [...sampleData],
-                    sortable: true
+                    columns: columns,
+                    sorting: { enabled: true }
                 });
                 updateStatus('status3', '✅ jQuery standalone plugin initialized successfully!');
             } catch (error) {
@@ -354,11 +288,11 @@
             // Demonstrate using both vanilla and jQuery APIs
             try {
                 const $table = $('#table3');
-                const jqueryInstance = $table.data('tablixjs');
+                const jqueryInstance = $table.tablixJS('getInstance');
                 
                 if (jqueryInstance) {
                     // Mix vanilla API with jQuery
-                    jqueryInstance.sort('age');
+                    jqueryInstance.sort('age', 'asc');
                     updateStatus('status3', '✅ Mixed usage: jQuery selector + vanilla API');
                 } else {
                     updateStatus('status3', '❌ Please initialize table first', 'error');
@@ -371,13 +305,15 @@
         function progressiveEnhancement() {
             try {
                 // Start with vanilla
-                const vanillaTable = new TablixJS.Table(document.getElementById('table4'), {
+                if (tables.progressive) tables.progressive.destroy();
+                tables.progressive = new TablixJS.Table(document.getElementById('table4'), {
                     data: [...sampleData],
-                    sortable: true
+                    columns: columns,
+                    sorting: { enabled: true }
                 });
 
                 // Enhance with jQuery if available
-                if (typeof $ !== 'undefined' && $.fn.tablixjs) {
+                if (typeof $ !== 'undefined' && $.fn.tablixJS) {
                     // Could add jQuery-specific enhancements here
                     updateStatus('status4', '✅ Progressive enhancement: Started vanilla, enhanced with jQuery support available');
                 } else {
@@ -392,7 +328,7 @@
             const checks = {
                 'jQuery': typeof $ !== 'undefined',
                 'TablixJS': typeof TablixJS !== 'undefined',
-                'jQuery Plugin': typeof $.fn.tablixjs !== 'undefined'
+                'jQuery Plugin': typeof $.fn.tablixJS !== 'undefined'
             };
 
             let message = 'Dependency Status:\n';

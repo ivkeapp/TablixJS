@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TablixJS - React Example</title>
+  <link rel="stylesheet" href="../dist/tablixjs.css">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 1000px; margin: 0 auto; padding: 20px; color: #333; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+    .toolbar button { padding: 6px 12px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
+    .note { background: #fff8e1; border: 1px solid #ffe08a; border-radius: 4px; padding: 10px 14px; }
+    code { background: #f0f0f0; padding: 1px 4px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>TablixJS in a React component</h1>
+  <p class="note">
+    TablixJS has no React package yet. This page shows how to use the core <code>Table</code>
+    in your own component: create it in <code>useEffect</code>, call <code>destroy()</code> when the
+    component unmounts, and pass new rows with <code>loadData()</code>. React is loaded from a CDN and
+    the code uses <code>React.createElement</code>, so no build step is needed; with JSX it is the same component.
+  </p>
+
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="../dist/tablixjs.umd.min.js"></script>
+  <script>
+    const { useEffect, useRef, useState } = React;
+    const h = React.createElement;
+
+    /**
+     * <TablixTable data columns options onSelect />
+     * The table is created once; new `data` is loaded into the same table.
+     */
+    function TablixTable({ data, columns, options, onSelect }) {
+      const containerRef = useRef(null);
+      const tableRef = useRef(null);
+      const onSelectRef = useRef(onSelect);
+      onSelectRef.current = onSelect;
+
+      // Create the table on mount, destroy it on unmount
+      useEffect(() => {
+        const table = new TablixJS.Table(containerRef.current, { ...options, columns, data });
+        table.on('afterSelect', event => onSelectRef.current && onSelectRef.current(event.selectedData));
+        tableRef.current = table;
+        return () => {
+          table.destroy();
+          tableRef.current = null;
+        };
+      }, []);
+
+      // Later data changes: load the rows into the existing table
+      const firstRender = useRef(true);
+      useEffect(() => {
+        if (firstRender.current) {
+          firstRender.current = false;
+          return;
+        }
+        if (tableRef.current) {
+          tableRef.current.loadData(data);
+        }
+      }, [data]);
+
+      return h('div', { ref: containerRef });
+    }
+
+    const columns = [
+      { name: 'id', title: 'ID', width: 60 },
+      { name: 'product', title: 'Product' },
+      { name: 'price', title: 'Price', format: 'currency', currency: 'EUR' },
+      { name: 'stock', title: 'Stock' }
+    ];
+
+    const options = {
+      pagination: { pageSize: 5 },
+      sorting: { enabled: true },
+      filtering: { enabled: true },
+      selection: { enabled: true, mode: 'multi', dataIdKey: 'id' }
+    };
+
+    function makeProducts(count, seed) {
+      return Array.from({ length: count }, (_, i) => ({
+        id: i + 1,
+        product: ['Chair', 'Desk', 'Lamp', 'Shelf', 'Sofa'][(i + seed) % 5] + ' ' + (i + 1),
+        price: 20 + ((i + 1) * (seed + 7) * 13) % 400,
+        stock: ((i + 1) * (seed + 3)) % 50
+      }));
+    }
+
+    function App() {
+      const [seed, setSeed] = useState(0);
+      const [data, setData] = useState(() => makeProducts(12, 0));
+      const [selected, setSelected] = useState([]);
+      const [visible, setVisible] = useState(true);
+
+      return h('div', null,
+        h('div', { className: 'toolbar' },
+          h('button', { onClick: () => { const next = seed + 1; setSeed(next); setData(makeProducts(8 + next * 3, next)); } }, 'Load new data'),
+          h('button', { onClick: () => { setVisible(!visible); setSelected([]); } }, visible ? 'Unmount table' : 'Mount table'),
+          h('span', null, 'Selected: ' + (selected.map(row => row.product).join(', ') || 'none'))
+        ),
+        visible
+          ? h(TablixTable, { data, columns, options, onSelect: setSelected })
+          : h('p', null, 'The table was unmounted and destroyed.')
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+  </script>
+</body>
+</html>

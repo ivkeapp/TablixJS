@@ -336,6 +336,12 @@
                 </div>
             </div>
             
+            <!-- Where the requests go -->
+            <div style="margin-bottom: 10px;">
+                <strong>Server:</strong>
+                <span id="serverMode">Simulated in the browser</span>
+            </div>
+
             <!-- Status -->
             <div style="margin-bottom: 15px;">
                 <strong>Status:</strong>
@@ -395,6 +401,33 @@
 
     <script type="module">
         import Table from '../src/index.js';
+        import { generateSampleData, queryTable } from './server-side-demo-data.js';
+
+        // Requests go to a real backend when the page is opened with
+        // ?backend=http://localhost:3002 (see server-side-demo-backend.js).
+        // Without it, the same server logic answers in the browser after a short delay.
+        const BACKEND_URL = new URLSearchParams(location.search).get('backend');
+        const simulatedRows = generateSampleData(100);
+        document.getElementById('serverMode').textContent = BACKEND_URL
+            ? `Backend at ${BACKEND_URL}`
+            : 'Simulated in the browser (add ?backend=http://localhost:3002 to use the sample backend)';
+
+        async function requestTable(params) {
+            if (!BACKEND_URL) {
+                await new Promise(resolve => setTimeout(resolve, 150));
+                // Copy the params, as a real request would
+                return queryTable(simulatedRows, JSON.parse(JSON.stringify(params)));
+            }
+            const response = await fetch(`${BACKEND_URL.replace(/\/$/, '')}/api/getTable`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(params)
+            });
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        }
 
         // =====================================
         // STATE TRACKING & MONITORING
@@ -463,20 +496,8 @@
             }
             
             try {
-                // Make actual request to backend
-                const response = await fetch('http://localhost:3001/api/getTable', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(params)
-                });
-                
-                if (!response.ok) {
-                    throw new Error(`HTTP error! status: ${response.status}`);
-                }
-                
-                const result = await response.json();
+                // Backend request (or the simulated server)
+                const result = await requestTable(params);
                 
                 // Update status
                 updateStatus('success', `Loaded ${result.data.length} rows`);

@@ -17,39 +17,24 @@ This demo validates the following fixed issues:
 
 ## 🚀 How to Run
 
-### Prerequisites
-
-1. **Backend Server Running**
-   ```bash
-   # The backend must be running on http://localhost:3002
-   # Endpoint: http://localhost:3002/api/getTable
-   ```
-
-2. **TablixJS Built**
-   ```bash
-   # Make sure TablixJS is built
-   npm run build
-   ```
-
 ### Start the Demo
 
-1. **Start your backend server** (must be running on port 3002)
-
-2. **Open the demo file** in a web browser:
-   ```
-   examples/server-side-demo.html
-   ```
-
-   Or use a local server:
+1. **Serve the project folder** (the page loads ES modules, so it does not work from `file://`):
    ```bash
-   # Using Python
-   python -m http.server 8000
-   # Then open http://localhost:8000/examples/server-side-demo.html
-   
-   # Using Node.js http-server
-   npx http-server -p 8000
-   # Then open http://localhost:8000/examples/server-side-demo.html
+   npm run dev
+   # Then open http://localhost:5174/examples/server-side-demo.html
    ```
+
+   No backend is needed: the page answers the requests in the browser with the same logic as the sample backend (`server-side-demo-data.js`), after a short delay.
+
+2. **Optional: use the sample backend** (Node + Express, port 3002):
+   ```bash
+   npm install --no-save express cors
+   node examples/server-side-demo-backend.js
+   # Then open http://localhost:5174/examples/server-side-demo.html?backend=http://localhost:3002
+   ```
+
+   The debug panel shows which server answers ("Server: ...").
 
 3. **Watch the debug panel** on the right side - it shows:
    - Total request count
@@ -163,6 +148,8 @@ The demo expects the backend to implement this endpoint:
 POST http://localhost:3002/api/getTable
 ```
 
+The page uses it when opened with `?backend=http://localhost:3002` (any URL works: the page appends `/api/getTable`).
+
 ### Request Format
 ```typescript
 {
@@ -173,12 +160,11 @@ POST http://localhost:3002/api/getTable
     direction?: 'asc' | 'desc'
   },
   filters: {              // Active filters
-    [columnName: string]: {
-      type: 'value' | 'condition',
-      values?: string[],   // For value filters
-      operator?: string,   // For condition filters
-      value?: any          // For condition filters
-    }
+    [columnName: string]:
+      | { type: 'value', values: string[] }
+      | { type: 'condition', conditions: Array<{ operator: string, value?: any }> }
+      // operators: none, isEmpty, isNotEmpty, equals, notEquals,
+      // beginsWith, endsWith, contains, notContains (all conditions must match)
   },
   search: string         // Global search term
 }
@@ -236,14 +222,14 @@ POST http://localhost:3002/api/getTable
 
 ### Issue: "Failed to fetch" Error
 
-**Cause**: Backend server not running or wrong port
+**Cause**: The page was opened with `?backend=...` but the backend is not running, or runs on another port
 
 **Solution**:
 ```bash
 # Verify backend is running on port 3002
-curl http://localhost:3002/api/getTable
+curl http://localhost:3002/health
 
-# If not, start your backend server
+# If not, start it (see "Start the Demo"), or open the page without ?backend to use the simulated server
 ```
 
 ### Issue: Duplicate Requests Detected
