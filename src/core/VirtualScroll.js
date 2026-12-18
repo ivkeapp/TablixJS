@@ -46,7 +46,21 @@ export default class VirtualScrollManager {
     // Throttled scroll handler
     this.throttledScrollHandler = this.throttle(this.handleScroll.bind(this), this.options.throttleDelay);
     this.immediateScrollHandler = this.handleScroll.bind(this);
-    
+
+    // Bound handlers, made once so that removeEventListener gets the same function
+    this._onScrollImmediate = this.handleScrollImmediate.bind(this);
+    this._onScrollStart = this.handleScrollStart.bind(this);
+    this._onScrollEnd = this.handleScrollEnd.bind(this);
+    this._onResize = this.throttle(this.handleResize.bind(this), 100);
+    this._onSelectionChange = () => this.updateSelectionStates();
+
+    // DOM listeners added by init(): removed on the next init() and in destroy()
+    this._domListeners = [];
+    this._selectionListenersSetup = false;
+    this._dragFlagTimer = null;
+    this._rafId = null;
+    this._destroyed = false;
+
     // RAF-based update handler for smooth rendering
     this.updateScheduled = false;
     this.pendingUpdate = false;
@@ -62,29 +76,36 @@ export default class VirtualScrollManager {
    * Initialize virtual scrolling
    */
   init(data = []) {
-    if (!this.options.enabled) {
+    if (!this.options.enabled || this._destroyed) {
       return;
     }
 
     this.data = data;
     this.totalRows = data.length;
-    
+
+    // Every render builds a new scroll container: take the listeners off the old one,
+    // and off document and window, before adding them again
+    this._removeDomListeners();
+
     this.setupScrollContainer();
+    if (!this.scrollContainer) {
+      return;
+    }
     this.detectRowHeight();
     this.calculateViewport();
     this.scheduleUpdate();
-    
+
     // Bind scroll events with both throttled and immediate handling
-    this.scrollContainer.addEventListener('scroll', this.handleScrollImmediate.bind(this), { passive: true });
-    this.scrollContainer.addEventListener('scroll', this.throttledScrollHandler, { passive: true });
-    
+    this._listen(this.scrollContainer, 'scroll', this._onScrollImmediate, { passive: true });
+    this._listen(this.scrollContainer, 'scroll', this.throttledScrollHandler, { passive: true });
+
     // Handle scrollbar dragging specifically
-    this.scrollContainer.addEventListener('mousedown', this.handleScrollStart.bind(this));
-    document.addEventListener('mouseup', this.handleScrollEnd.bind(this));
-    
+    this._listen(this.scrollContainer, 'mousedown', this._onScrollStart);
+    this._listen(document, 'mouseup', this._onScrollEnd);
+
     // Handle window resize
-    window.addEventListener('resize', this.throttle(this.handleResize.bind(this), 100));
-    
+    this._listen(window, 'resize', this._onResize);
+
     // Set up event delegation for row interactions
     this.setupEventDelegation();
     
@@ -134,12 +155,12 @@ export default class VirtualScrollManager {
       }
     };
 
-    this.scrollContainer.addEventListener('click', this.rowClickHandler);
+    this._listen(this.scrollContainer, 'click', this.rowClickHandler);
 
-    // Set up drag selection for virtual scrolling (if selection is enabled and in multi mode)
-    if (this.table.selectionManager && 
-        this.table.selectionManager.options.enabled && 
-        this.table.selectionManager.options.mode === 'multi') {
+    // Drag selection: set up whenever there is a selection manager. It checks on every mouse
+    // press that selection is on and in multi mode, so enableSelection() and
+    // setSelectionMode('multi') work without a re-render.
+    if (this.table.selectionManager) {
       this.setupVirtualDragSelection();
     }
 
@@ -161,43 +182,82 @@ export default class VirtualScrollManager {
       }
     };
 
-    this.scrollContainer.addEventListener('mouseover', this.rowHoverHandler);
+    this._listen(this.scrollContainer, 'mouseover', this.rowHoverHandler);
   }
 
   /**
-   * Set up listeners for selection changes
+   * Set up listeners for selection changes (once: init() runs on every render)
    */
   setupSelectionListeners() {
-    if (!this.table.eventManager) return;
+    if (this._selectionListenersSetup || !this.table.eventManager) return;
+    this._selectionListenersSetup = true;
 
     // Listen for selection changes to update row visual states
-    this.table.eventManager.on('afterSelect', () => {
-      this.updateSelectionStates();
-    });
+    this.table.eventManager.on('afterSelect', this._onSelectionChange);
+    this.table.eventManager.on('selectionCleared', this._onSelectionChange);
+  }
 
-    this.table.eventManager.on('selectionCleared', () => {
-      this.updateSelectionStates();
+  /**
+   * Add a DOM listener that _removeDomListeners() takes off again
+   * @private
+   */
+  _listen(target, type, handler, options) {
+    target.addEventListener(type, handler, options);
+    this._domListeners.push({ target, type, handler, options });
+  }
+
+  /**
+   * Remove every DOM listener added by init() and stop a scrollbar or row drag in progress
+   * @private
+   */
+  _removeDomListeners() {
+    this._domListeners.forEach(({ target, type, handler, options }) => {
+      target.removeEventListener(type, handler, options);
     });
+    this._domListeners = [];
+
+    this.isScrollbarDragging = false;
+    if (this.scrollDragInterval) {
+      clearInterval(this.scrollDragInterval);
+      this.scrollDragInterval = null;
+    }
+
+    if (this._dragFlagTimer) {
+      clearTimeout(this._dragFlagTimer);
+      this._dragFlagTimer = null;
+    }
+    this.justFinishedDrag = false;
+  }
+
+  /**
+   * Check whether a mouse drag over the rows should select them
+   * @private
+   */
+  _canDragSelect() {
+    const selectionManager = this.table && this.table.selectionManager;
+    return !!(selectionManager &&
+      selectionManager.options.enabled &&
+      selectionManager.options.mode === 'multi');
   }
 
   /**
    * Setup the scroll container structure
    */
   setupScrollContainer() {
+    // Never keep working on the container of an earlier render
+    this.scrollContainer = null;
+    this.tableBody = null;
+
     const tableWrapper = this.table.container.querySelector('.tablix-wrapper');
     if (!tableWrapper) {
       throw new Error('Table wrapper not found for virtual scrolling');
     }
 
-    // Find existing scroll container
-    let scrollContainer = tableWrapper.querySelector('.tablix-scroll-container');
+    // The renderer builds the scroll container when virtual scrolling is on
+    const scrollContainer = tableWrapper.querySelector('.tablix-scroll-container');
     if (!scrollContainer) {
-      // Create scroll container - it should already exist from renderer
-      scrollContainer = tableWrapper.querySelector('.tablix-scroll-container');
-      if (!scrollContainer) {
-        console.warn('Scroll container not found - virtual scrolling may not work properly');
-        return;
-      }
+      console.warn('Scroll container not found - virtual scrolling may not work properly');
+      return;
     }
 
     this.scrollContainer = scrollContainer;
@@ -370,8 +430,20 @@ export default class VirtualScrollManager {
     // Flag to prevent click handling immediately after drag
     this.justFinishedDrag = false;
 
+    const resetDrag = () => {
+      if (this.scrollContainer) {
+        this.scrollContainer.classList.remove('tablix-drag-selecting');
+      }
+      dragStartIndex = null;
+      isDragSelecting = false;
+      originalSelection = null;
+    };
+
     // Mouse down to potentially start drag selection
-    this.scrollContainer.addEventListener('mousedown', (event) => {
+    this._listen(this.scrollContainer, 'mousedown', (event) => {
+      // Selection may be turned on or off, or switched to single mode, at any time
+      if (!this._canDragSelect()) return;
+
       // Skip if clicked on scrollbar area or using modifier keys
       if (event.ctrlKey || event.metaKey || event.shiftKey) return;
       
@@ -397,8 +469,14 @@ export default class VirtualScrollManager {
     });
 
     // Mouse move to handle drag selection
-    this.scrollContainer.addEventListener('mousemove', (event) => {
+    this._listen(this.scrollContainer, 'mousemove', (event) => {
       if (dragStartIndex === null) return;
+
+      // Selection was turned off or switched to single mode during the drag
+      if (!this._canDragSelect()) {
+        resetDrag();
+        return;
+      }
 
       const deltaX = Math.abs(event.clientX - dragStartX);
       const deltaY = Math.abs(event.clientY - dragStartY);
@@ -421,45 +499,42 @@ export default class VirtualScrollManager {
     });
 
     // Mouse up to complete or cancel drag selection
-    const handleMouseUp = (event) => {
-      if (dragStartIndex !== null) {
-        this.scrollContainer.classList.remove('tablix-drag-selecting');
-        
-        if (!isDragSelecting) {
-          // This was just a click, not a drag - don't interfere with click handling
-          // Reset drag state and let the normal click handler process this
-          dragStartIndex = null;
-          isDragSelecting = false;
-          originalSelection = null;
-          return;
-        }
-
-        // This was actually a drag selection - complete it
-        this.table.eventManager.trigger('afterSelect', {
-          selectedRows: Array.from(this.table.selectionManager.selectedRows),
-          selectedData: this.table.selectionManager.getSelectedData(),
-          isDragSelection: true,
-          dragComplete: true
-        });
-
-        // Set flag to prevent immediate click handling
-        this.justFinishedDrag = true;
-        setTimeout(() => {
-          this.justFinishedDrag = false;
-        }, 50);
-
-        // Reset drag state
-        dragStartIndex = null;
-        isDragSelecting = false;
-        originalSelection = null;
+    const handleMouseUp = () => {
+      if (dragStartIndex === null) {
+        return;
       }
+
+      if (!isDragSelecting) {
+        // This was just a click, not a drag - don't interfere with click handling
+        // Reset drag state and let the normal click handler process this
+        resetDrag();
+        return;
+      }
+
+      resetDrag();
+
+      // This was actually a drag selection - complete it
+      this.table.eventManager.trigger('afterSelect', {
+        selectedRows: Array.from(this.table.selectionManager.selectedRows),
+        selectedData: this.table.selectionManager.getSelectedData(),
+        isDragSelection: true,
+        dragComplete: true
+      });
+
+      // Set flag to prevent immediate click handling
+      this.justFinishedDrag = true;
+      clearTimeout(this._dragFlagTimer);
+      this._dragFlagTimer = setTimeout(() => {
+        this._dragFlagTimer = null;
+        this.justFinishedDrag = false;
+      }, 50);
     };
 
-    document.addEventListener('mouseup', handleMouseUp);
-    this.scrollContainer.addEventListener('mouseleave', handleMouseUp);
+    this._listen(document, 'mouseup', handleMouseUp);
+    this._listen(this.scrollContainer, 'mouseleave', handleMouseUp);
 
     // Prevent text selection during drag
-    this.scrollContainer.addEventListener('selectstart', (event) => {
+    this._listen(this.scrollContainer, 'selectstart', (event) => {
       if (isDragSelecting) {
         event.preventDefault();
       }
@@ -518,12 +593,15 @@ export default class VirtualScrollManager {
    * Schedule an update using requestAnimationFrame
    */
   scheduleUpdate() {
-    if (this.updateScheduled) return;
+    if (this.updateScheduled || this._destroyed) return;
 
     this.updateScheduled = true;
-    requestAnimationFrame(() => {
-      this.update();
+    this._rafId = requestAnimationFrame(() => {
+      this._rafId = null;
+      // Cleared first: an error in update() must not stop all later updates
       this.updateScheduled = false;
+      if (this._destroyed) return;
+      this.update();
     });
   }
 
@@ -760,14 +838,32 @@ export default class VirtualScrollManager {
   }
 
   /**
-   * Enable/disable virtual scrolling
+   * Enable/disable virtual scrolling.
+   * The table renders again from the first page, in the layout of the new mode.
+   * @returns {Promise<void>}
    */
   setEnabled(enabled) {
-    this.options.enabled = enabled;
-    
-    if (enabled && this.data.length > 0) {
-      this.init(this.data);
+    enabled = Boolean(enabled);
+    if (this._destroyed || enabled === this.options.enabled) {
+      return Promise.resolve();
     }
+
+    this.options.enabled = enabled;
+    // The renderer reads the table options
+    if (this.table.options.virtualScroll && typeof this.table.options.virtualScroll === 'object') {
+      this.table.options.virtualScroll.enabled = enabled;
+    }
+
+    if (!enabled) {
+      this._removeDomListeners();
+      this.scrollContainer = null;
+      this.tableBody = null;
+      this.topSpacer = null;
+      this.bottomSpacer = null;
+      this.renderedData = [];
+    }
+
+    return this.table._applyDataState();
   }
 
   /**
@@ -834,23 +930,32 @@ export default class VirtualScrollManager {
    * Clean up event listeners and resources
    */
   destroy() {
-    if (this.scrollContainer) {
-      this.scrollContainer.removeEventListener('scroll', this.throttledScrollHandler);
-      this.scrollContainer.removeEventListener('scroll', this.handleScrollImmediate);
-      this.scrollContainer.removeEventListener('mousedown', this.handleScrollStart);
+    if (this._destroyed) {
+      return;
     }
-    document.removeEventListener('mouseup', this.handleScrollEnd);
-    window.removeEventListener('resize', this.handleResize);
-    
-    // Clean up scroll drag interval
-    if (this.scrollDragInterval) {
-      clearInterval(this.scrollDragInterval);
-      this.scrollDragInterval = null;
+    this._destroyed = true;
+
+    // Scroll, mouse, document and window listeners, the scrollbar drag interval and drag timer
+    this._removeDomListeners();
+
+    if (this._selectionListenersSetup && this.table && this.table.eventManager) {
+      this.table.eventManager.off('afterSelect', this._onSelectionChange);
+      this.table.eventManager.off('selectionCleared', this._onSelectionChange);
     }
-    
+    this._selectionListenersSetup = false;
+
+    // A frame scheduled before destroy() must not render into the emptied container
+    if (this._rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._rafId);
+    }
+    this._rafId = null;
+    this.updateScheduled = false;
+
     this.scrollContainer = null;
     this.tableBody = null;
     this.topSpacer = null;
     this.bottomSpacer = null;
+    this.data = [];
+    this.renderedData = [];
   }
 }

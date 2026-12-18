@@ -228,6 +228,18 @@ export default class Table {
   }
 
   /**
+   * Check whether the rows are drawn by virtual scrolling. It shows all rows held in the
+   * browser in one scrolling list, so there are no pages. In server mode the server sends
+   * one page at a time: those rows are rendered normally, with pagination.
+   * @private
+   */
+  _isVirtualScrolling() {
+    return !!(this.virtualScrollManager &&
+      this.virtualScrollManager.isEnabled() &&
+      !this._isServerMode());
+  }
+
+  /**
    * Unified server data loading
    * Ensures only one request is made with all current state (pagination, sort, filter, search)
    * @private
@@ -368,7 +380,7 @@ export default class Table {
       return; // _loadServerData already renders the table
     }
     
-    if (this.virtualScrollManager && this.virtualScrollManager.isEnabled()) {
+    if (this._isVirtualScrolling()) {
       // Virtual scrolling mode - get all data for virtual scrolling manager
       dataToRender = this.dataManager.getData();
       

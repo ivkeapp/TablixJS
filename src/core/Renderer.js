@@ -8,7 +8,11 @@ export default class Renderer {
   renderTable(data, virtualMode = false) {
     const columns = this.table.columnManager ? this.table.columnManager.getColumns() : (this.table.options.columns || []);
     const controlsOptions = this.table.options.controls;
+    // The fixed-height scroll container is used whenever virtual scrolling is on. Its rows are
+    // managed by the VirtualScrollManager only in client mode (see Table._isVirtualScrolling);
+    // in server mode the page rows are rendered here.
     const isVirtualScrollEnabled = this.table.virtualScrollManager && this.table.virtualScrollManager.isEnabled();
+    const virtualRows = this.table._isVirtualScrolling();
 
     // Preserve search input value and focus state before re-rendering
     let preservedSearchValue = '';
@@ -83,7 +87,7 @@ export default class Renderer {
     html += '<tbody class="tablix-tbody">';
     
     // For virtual scrolling, only render empty structure or limited rows
-    if (isVirtualScrollEnabled && virtualMode) {
+    if (virtualRows && virtualMode) {
       // Empty body for virtual scrolling - rows will be added by VirtualScrollManager
       html += `<tr class="tablix-placeholder-row" style="display: none;"><td colspan="${columns.length}"></td></tr>`;
     } else if (data.length === 0) {
@@ -175,7 +179,7 @@ export default class Renderer {
 
     // Bind row click events for selection. The handler checks at click time whether selection
     // is on, so enableSelection() works without a re-render. Virtual scrolling handles its own clicks.
-    if (this.table.selectionManager && !isVirtualScrollEnabled) {
+    if (this.table.selectionManager && !virtualRows) {
       this.bindRowClickEvents();
     }
 
@@ -212,7 +216,8 @@ export default class Renderer {
     const paginationManager = this.table.paginationManager;
     const info = paginationManager.getInfo();
     
-    if (!paginationManager.options.enabled && paginationManager.options.enabled !== undefined) {
+    // Pagination turned off, or virtual scrolling shows all rows in one list
+    if (!paginationManager.isEnabled()) {
       paginationContainer.innerHTML = '';
       return;
     }

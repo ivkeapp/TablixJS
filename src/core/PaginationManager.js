@@ -339,10 +339,15 @@ export default class PaginationManager {
   }
 
   /**
-   * Check whether rows are split into pages
+   * Check whether rows are split into pages.
+   * Not with virtual scrolling (client mode): it shows all rows in one scrolling list.
    */
   isEnabled() {
-    return this.options.enabled !== false;
+    if (this.options.enabled === false) {
+      return false;
+    }
+    return !(this.table && typeof this.table._isVirtualScrolling === 'function' &&
+      this.table._isVirtualScrolling());
   }
 
   /**

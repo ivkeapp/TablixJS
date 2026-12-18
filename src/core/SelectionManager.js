@@ -461,8 +461,7 @@ export default class SelectionManager {
    * @private
    */
   _isVirtualScrolling() {
-    const virtual = this.table && this.table.virtualScrollManager;
-    return !!(virtual && virtual.isEnabled());
+    return !!(this.table && this.table._isVirtualScrolling());
   }
 
   /**
@@ -526,7 +525,7 @@ export default class SelectionManager {
     }
     
     // If using virtual scrolling, return full dataset
-    if (this.table.virtualScrollManager) {
+    if (this._isVirtualScrolling()) {
       return this.table.dataManager.getData();
     }
     // Otherwise use pagination if available
