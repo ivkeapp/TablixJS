@@ -119,6 +119,9 @@ export default class FilterUI {
         thContent.appendChild(filterIndicator);
       }
     });
+
+    // A re-render (page change, sort, new data) rebuilds the headers: mark active filters again
+    this.filterManager.updateFilterIndicators();
   }
 
   /**

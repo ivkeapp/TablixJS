@@ -338,6 +338,33 @@ export default class Table {
   }
 
   /**
+   * Show the rows for the current filters, search and sort, rendering once.
+   * Client mode rebuilds the rows from the original data; server mode sends one request
+   * with the current state.
+   * @private
+   * @param {Object} [options]
+   * @param {boolean} [options.resetPage=true] - Go back to the first page
+   */
+  async _applyDataState({ resetPage = true } = {}) {
+    if (this._destroyed) {
+      return;
+    }
+
+    if (!this._isServerMode()) {
+      this.dataManager.recompute();
+      if (this.paginationManager) {
+        if (resetPage) {
+          this.paginationManager.resetPage();
+        } else {
+          this.paginationManager.updatePaginationInfo();
+        }
+      }
+    }
+
+    await this.refreshTable();
+  }
+
+  /**
    * Load new data into the table
    * Supports multiple data sources:
    * - Array: loadData([{id: 1, name: 'John'}])
@@ -371,7 +398,7 @@ export default class Table {
         throw new Error('Data source must resolve to an array.');
       }
 
-      // Update data and refresh table
+      // Update data (active filters, search and sort apply to the new rows) and refresh table
       this.dataManager.setData(data);
       await this.refreshTable();
       
@@ -416,8 +443,11 @@ export default class Table {
    * Filter data by criteria
    */
   async filter(criteria) {
-    this.dataManager.applyFilter(criteria);
-    await this.refreshTable();
+    this.dataManager.currentFilters = criteria || {};
+    await this._applyDataState();
+    if (this._destroyed) {
+      return;
+    }
     this.eventManager.trigger('afterFilter', criteria);
   }
 
@@ -431,8 +461,11 @@ export default class Table {
       await this.sortingManager.sort(columnName, direction);
     } else {
       // Fallback to legacy sorting
-      this.dataManager.applySorting([{ column: columnName, direction }]);
-      await this.refreshTable();
+      this.dataManager.currentSorts = direction ? [{ column: columnName, direction }] : [];
+      await this._applyDataState();
+      if (this._destroyed) {
+        return;
+      }
       this.eventManager.trigger('afterSort', [{ column: columnName, direction }]);
     }
   }
@@ -454,8 +487,11 @@ export default class Table {
       await this.sortingManager.clearSorting();
     } else {
       // Fallback to legacy sorting
-      this.dataManager.clearSorting();
-      await this.refreshTable();
+      this.dataManager.currentSorts = [];
+      await this._applyDataState();
+      if (this._destroyed) {
+        return;
+      }
       this.eventManager.trigger('afterSort', []);
     }
   }
@@ -471,11 +507,22 @@ export default class Table {
   }
 
   /**
-   * Clear all filters
+   * Clear all filters: the simple ones from filter() and the column filters.
+   * The search term stays; use clearSearch() for it.
    */
   async clearFilters() {
-    this.dataManager.clearFilters();
-    await this.refreshTable();
+    this.dataManager.currentFilters = {};
+
+    // Column filters: clearAllFilters() renders and fires afterFilter itself
+    if (this.filterManager && this.filterManager.columnFilters.size > 0) {
+      await this.filterManager.clearAllFilters();
+      return;
+    }
+
+    await this._applyDataState();
+    if (this._destroyed) {
+      return;
+    }
     this.eventManager.trigger('afterFilter', {});
   }
 
@@ -515,8 +562,11 @@ export default class Table {
       await this.filterManager.clearAllFilters();
     } else {
       // Fallback to legacy method
-      this.dataManager.clearFilters();
-      await this.refreshTable();
+      this.dataManager.currentFilters = {};
+      await this._applyDataState();
+      if (this._destroyed) {
+        return;
+      }
       this.eventManager.trigger('afterFilter', {});
     }
   }
@@ -644,12 +694,21 @@ export default class Table {
    * Enable/disable pagination
    */
   async setPaginationEnabled(enabled) {
+    enabled = Boolean(enabled);
+    if (isPlainObject(this.options.pagination)) {
+      this.options.pagination.enabled = enabled;
+    } else {
+      this.options.pagination = { enabled };
+    }
+
     if (this.paginationManager) {
+      // Disabled pagination shows every row
       this.paginationManager.setEnabled(enabled);
       await this.refreshTable();
     } else if (enabled) {
       // Create pagination manager if it doesn't exist
       this.paginationManager = new PaginationManager(this, this.options.pagination);
+      this.stateManager.updatePagination({ page: 1, pageSize: this.paginationManager.pageSize });
       await this.refreshTable();
     }
   }

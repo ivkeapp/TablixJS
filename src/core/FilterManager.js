@@ -79,13 +79,10 @@ export default class FilterManager {
       this.table.stateManager.resetPage();
     }
 
-    if (this.options.mode === 'server') {
-      // Server mode - update will be triggered by refreshTable via unified loader
-      await this.table.refreshTable();
-    } else {
-      // Client mode - apply filter locally
-      this._filterClient();
-      await this.table.refreshTable();
+    // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+    await this.table._applyDataState();
+    if (this.table._destroyed) {
+      return;
     }
 
     // Update UI indicators
@@ -122,11 +119,10 @@ export default class FilterManager {
       this.table.stateManager.resetPage();
     }
 
-    if (this.options.mode === 'server') {
-      await this.table.refreshTable();
-    } else {
-      this._filterClient();
-      await this.table.refreshTable();
+    // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+    await this.table._applyDataState();
+    if (this.table._destroyed) {
+      return;
     }
 
     this.updateFilterIndicators();
@@ -160,11 +156,10 @@ export default class FilterManager {
       this.table.stateManager.resetPage();
     }
 
-    if (this.options.mode === 'server') {
-      await this.table.refreshTable();
-    } else {
-      this._filterClient();
-      await this.table.refreshTable();
+    // Client mode rebuilds the rows (filters, search, sort); server mode sends one request
+    await this.table._applyDataState();
+    if (this.table._destroyed) {
+      return;
     }
 
     this.updateFilterIndicators();
@@ -292,28 +287,30 @@ export default class FilterManager {
   }
 
   /**
+   * Keep the rows that pass every active column filter
+   * @param {Array} rows - Rows to filter (not changed)
+   * @returns {Array} The same array when no filter is active, otherwise a new one
+   */
+  filterRows(rows) {
+    const activeFilters = Object.entries(this.getActiveFilters());
+    if (activeFilters.length === 0) {
+      return rows;
+    }
+
+    return rows.filter(row => {
+      return activeFilters.every(([columnName, filterConfig]) => {
+        return this._testRowAgainstFilter(row, columnName, filterConfig);
+      });
+    });
+  }
+
+  /**
    * Client-side filtering
+   * @deprecated The table filters through DataManager.recompute()
    * @private
    */
   _filterClient() {
-    const originalData = this.table.dataManager.originalData;
-    const activeFilters = this.getActiveFilters();
-    
-    let filteredData;
-    if (Object.keys(activeFilters).length === 0) {
-      // No filters, show all data
-      filteredData = [...originalData];
-    } else {
-      // Apply all active filters
-      filteredData = originalData.filter(row => {
-        return Object.entries(activeFilters).every(([columnName, filterConfig]) => {
-          return this._testRowAgainstFilter(row, columnName, filterConfig);
-        });
-      });
-    }
-
-    // Update DataManager with filtered data
-    this.table.dataManager.setFilteredData(filteredData);
+    this.table.dataManager.recompute();
   }
 
   /**

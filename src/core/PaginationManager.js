@@ -81,6 +81,11 @@ export default class PaginationManager {
    * Get page data for client-side pagination
    */
   getClientPageData() {
+    // Pagination turned off: every row is on the one page
+    if (!this.isEnabled()) {
+      return this.table.dataManager.filteredData;
+    }
+
     const start = (this.currentPage - 1) * this.pageSize;
     const end = start + this.pageSize;
     return this.table.dataManager.filteredData.slice(start, end);
@@ -115,6 +120,11 @@ export default class PaginationManager {
    * Navigate to specific page
    */
   async goToPage(pageNumber) {
+    // With pagination turned off there is only one page
+    if (!this.isEnabled()) {
+      return;
+    }
+
     const targetPage = Math.max(1, Math.min(pageNumber, this.totalPages));
     
     if (targetPage === this.currentPage) {
@@ -228,18 +238,24 @@ export default class PaginationManager {
   }
 
   /**
-   * Reset pagination to first page (useful after filtering/sorting)
+   * Go back to the first page and recount the pages, without rendering
+   * (the caller renders once when its whole change is done)
    */
-  async resetToFirstPage() {
+  resetPage() {
     this.currentPage = 1;
     this.updatePaginationInfo();
-    
+
     // Update state manager
     if (this.table.stateManager) {
       this.table.stateManager.updatePagination({ page: 1 });
     }
-    
-    // Use table's refreshTable instead of local method
+  }
+
+  /**
+   * Reset pagination to first page and render
+   */
+  async resetToFirstPage() {
+    this.resetPage();
     await this.table.refreshTable();
   }
 
@@ -305,10 +321,20 @@ export default class PaginationManager {
   }
 
   /**
-   * Enable/disable pagination
+   * Check whether rows are split into pages
+   */
+  isEnabled() {
+    return this.options.enabled !== false;
+  }
+
+  /**
+   * Enable/disable pagination.
+   * Disabled pagination shows every row; the caller re-renders the table.
    */
   setEnabled(enabled) {
     this.options.enabled = enabled;
+    // Back to page 1, so row numbering starts at the first row in both states
+    this.resetPage();
     this.table.renderer.renderPagination();
   }
 

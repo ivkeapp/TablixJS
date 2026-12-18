@@ -374,8 +374,9 @@ export default class Renderer {
     // Left side controls
     html += '<div class="tablix-controls-left">';
     
-    // Pagination controls
-    if (controlsOptions.pagination && this.table.paginationManager) {
+    // Pagination controls (not when pagination is turned off)
+    const paginationOn = this.table.paginationManager && this.table.paginationManager.isEnabled();
+    if (controlsOptions.pagination && paginationOn) {
       html += '<div class="tablix-control-group tablix-pagination-controls">';
       html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="firstPage">${this.table.t('pagination.first')}</button>`;
       html += `<button type="button" class="tablix-btn tablix-control-btn" data-action="prevPage">${this.table.t('pagination.previous')}</button>`;
@@ -385,7 +386,7 @@ export default class Renderer {
     }
     
     // Page size control
-    if (controlsOptions.pageSize && this.table.paginationManager) {
+    if (controlsOptions.pageSize && paginationOn) {
       const pageSizeOptions = this.table.paginationManager.options.pageSizeOptions;
       const currentPageSize = this.table.paginationManager.pageSize;
       

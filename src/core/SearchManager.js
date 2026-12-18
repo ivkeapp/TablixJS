@@ -23,7 +23,6 @@ export default class SearchManager {
     // Current search state
     this.currentSearchTerm = '';
     this.searchTimeout = null;
-    this.originalData = null;
 
     // Bind methods to preserve context
     this.handleSearchInput = this.handleSearchInput.bind(this);
@@ -31,21 +30,17 @@ export default class SearchManager {
   }
 
   /**
-   * Initialize search functionality
+   * Full data set the search runs on (kept for backward compatibility)
    */
-  init() {
-    // Store reference to original data
-    this.originalData = this.table.dataManager.originalData;
-    
-    // Listen for data changes
-    this.table.eventManager.on('afterLoad', (data) => {
-      this.originalData = data.data || data.source;
-      // Reapply search if there's an active search term
-      if (this.currentSearchTerm) {
-        this.performSearch(this.currentSearchTerm);
-      }
-    });
+  get originalData() {
+    return this.table.dataManager ? this.table.dataManager.originalData : [];
   }
+
+  /**
+   * Initialize search functionality.
+   * New data from loadData() needs nothing here: DataManager applies the active search to it.
+   */
+  init() {}
 
   /**
    * Bind search events to UI elements
@@ -146,21 +141,12 @@ export default class SearchManager {
       }
       await this.table.refreshTable();
     } else {
-      // Client mode - filter data locally
-      if (searchTerm.length < this.options.minLength) {
-        this.table.dataManager.filteredData = [...this.originalData];
-      } else {
-        const filteredData = this.filterData(searchTerm);
-        this.table.dataManager.filteredData = filteredData;
-      }
+      // Client mode - rebuild the rows locally (column filters, this search, sort) and render once
+      await this.table._applyDataState();
+    }
 
-      // Reset pagination to first page
-      if (this.table.paginationManager) {
-        this.table.paginationManager.resetToFirstPage();
-      } else {
-        // If no pagination manager, just refresh
-        await this.table.refreshTable();
-      }
+    if (this.table._destroyed) {
+      return;
     }
 
     // Restore focus after table refresh if it had focus before
@@ -193,19 +179,32 @@ export default class SearchManager {
   }
 
   /**
+   * Keep the rows that match the current search term
+   * @param {Array} rows - Rows to search (not changed)
+   * @returns {Array} The same array when no search is active, otherwise a new one
+   */
+  filterRows(rows) {
+    if (!this.isSearchActive()) {
+      return rows;
+    }
+    return this.filterData(this.currentSearchTerm, rows);
+  }
+
+  /**
    * Filter data based on search term
    * @param {string} searchTerm - Search term
+   * @param {Array} [rows] - Rows to search, the full data set by default
    * @returns {Array} Filtered data
    */
-  filterData(searchTerm) {
+  filterData(searchTerm, rows = this.originalData) {
     if (!searchTerm || searchTerm.trim() === '') {
-      return [...this.originalData];
+      return [...rows];
     }
 
     const term = this.options.caseSensitive ? searchTerm : searchTerm.toLowerCase();
     const columns = this.getSearchableColumns();
 
-    return this.originalData.filter(row => {
+    return rows.filter(row => {
       return columns.some(columnName => {
         const cellValue = row[columnName];
         if (cellValue === null || cellValue === undefined) {
