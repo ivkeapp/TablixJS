@@ -3,6 +3,7 @@
 /* Filter indicators in table headers */
 .tablix-filter-indicator {
   display: inline-block;
+  position: relative; /* the badge is placed on the icon, inside the header cell */
   margin-left: 0.25rem;
   cursor: pointer;
   opacity: 0.6;

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TablixJS - jQuery Example</title>
+  <link rel="stylesheet" href="../dist/tablixjs.css">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 1000px; margin: 0 auto; padding: 20px; color: #333; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+    .toolbar button { padding: 6px 12px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
+    .toolbar button:hover { background: #f0f0f0; }
+    #log { background: #f7f7f9; border: 1px solid #e0e0e0; border-radius: 4px; padding: 10px; height: 160px; overflow: auto; font: 12px/1.5 monospace; }
+    code { background: #f0f0f0; padding: 1px 4px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>TablixJS with jQuery</h1>
+  <p>
+    Loads jQuery and <code>dist/tablix.jquery.min.js</code> (TablixJS with the jQuery plugin).
+    See <a href="jquery-wrapper.html">jquery-wrapper.html</a> for more examples and
+    <a href="../docs/#jquery-wrapper">the jQuery wrapper docs</a> for the full API.
+  </p>
+
+  <div id="employees"></div>
+
+  <div class="toolbar">
+    <button id="btnSelected">Show selected</button>
+    <button id="btnClear">Clear selection</button>
+    <button id="btnEngineering">Filter: Engineering</button>
+    <button id="btnReset">Clear filters</button>
+    <button id="btnReload">Reload with new data</button>
+  </div>
+
+  <h3>Events</h3>
+  <div id="log"></div>
+
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="../dist/tablix.jquery.min.js"></script>
+  <script>
+    function makeEmployees(count, offset) {
+      const departments = ['Engineering', 'Marketing', 'Sales', 'HR'];
+      return Array.from({ length: count }, (_, i) => ({
+        id: offset + i + 1,
+        name: 'Employee ' + (offset + i + 1),
+        department: departments[(offset + i) % departments.length],
+        salary: 40000 + ((offset + i) * 1370) % 50000
+      }));
+    }
+
+    function log(message) {
+      const time = new Date().toLocaleTimeString();
+      $('#log').prepend($('<div>').text(time + '  ' + message));
+    }
+
+    $(function() {
+      const $table = $('#employees');
+
+      // Handlers get (event, payload, table); attach them before creating the table
+      $table
+        .on('tablixjs:ready', function(event, table) {
+          log('ready: ' + table.getData().length + ' rows');
+        })
+        .on('tablixjs:selectionChanged', function(event, selection) {
+          log('selection: ' + (selection.selectedRows.join(', ') || 'none'));
+        })
+        .on('tablixjs:afterFilter', function() {
+          log('filter: ' + $table.tablixJS('getData').length + ' rows match');
+        })
+        .on('tablixjs:afterLoad', function() {
+          log('loaded: ' + $table.tablixJS('getOriginalData').length + ' rows');
+        })
+        .on('tablixjs:afterPageChange', function(event, change) {
+          log('page: ' + change.oldPage + ' -> ' + change.newPage);
+        });
+
+      $table.tablixJS({
+        data: makeEmployees(23, 0),
+        columns: [
+          { name: 'id', title: 'ID', width: 60 },
+          { name: 'name', title: 'Name' },
+          { name: 'department', title: 'Department' },
+          { name: 'salary', title: 'Salary', format: 'currency', currency: 'USD' }
+        ],
+        pagination: { pageSize: 5, showPageSizes: true, pageSizeOptions: [5, 10, 25] },
+        sorting: { enabled: true },
+        filtering: { enabled: true },
+        selection: { enabled: true, mode: 'multi', dataIdKey: 'id' }
+      });
+
+      $('#btnSelected').on('click', function() {
+        // A method that returns a value reads the first element of the set
+        const names = $table.tablixJS('getSelectedData').map(row => row.name);
+        log('selected: ' + (names.join(', ') || 'none'));
+      });
+      $('#btnClear').on('click', function() {
+        $table.tablixJS('clearSelection');
+      });
+      $('#btnEngineering').on('click', function() {
+        $table.tablixJS('applyFilter', 'department', { type: 'value', values: ['Engineering'] });
+      });
+      $('#btnReset').on('click', function() {
+        $table.tablixJS('clearAllFilters');
+      });
+      $('#btnReload').on('click', function() {
+        // Other methods run on every element and return the jQuery set
+        $table.tablixJS('loadData', makeEmployees(12, 100));
+      });
+    });
+  </script>
+</body>
+</html>

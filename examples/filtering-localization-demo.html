@@ -145,7 +145,7 @@
         </div>
 
         <div class="table-container">
-            <table id="filterTable"></table>
+            <div id="filterTable"></div>
         </div>
     </div>
 
@@ -170,25 +170,23 @@
 
         // Column configuration
         const columns = [
-            { key: 'id', title: 'ID', width: 80, sortable: true, filterable: true },
-            { key: 'name', title: 'Name', width: 150, sortable: true, filterable: true },
-            { key: 'age', title: 'Age', width: 80, sortable: true, filterable: true },
-            { key: 'department', title: 'Department', width: 130, sortable: true, filterable: true },
+            { name: 'id', title: 'ID', width: 80, sortable: true },
+            { name: 'name', title: 'Name', width: 150, sortable: true },
+            { name: 'age', title: 'Age', width: 80, sortable: true },
+            { name: 'department', title: 'Department', width: 130, sortable: true },
             { 
-                key: 'salary', 
+                name: 'salary', 
                 title: 'Salary', 
                 width: 100, 
                 sortable: true, 
-                filterable: true,
                 renderer: (value) => `$${value.toLocaleString()}`
             },
-            { key: 'startDate', title: 'Start Date', width: 120, sortable: true, filterable: true },
+            { name: 'startDate', title: 'Start Date', width: 120, sortable: true },
             { 
-                key: 'active', 
+                name: 'active', 
                 title: 'Active', 
                 width: 80, 
                 sortable: true, 
-                filterable: true,
                 renderer: (value) => value ? '✅ Yes' : '❌ No'
             }
         ];
